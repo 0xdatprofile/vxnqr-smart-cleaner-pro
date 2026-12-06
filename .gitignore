@@ -1,0 +1,9 @@
+# Logs & local test artifacts
+*.log
+*.tmp
+logs/
+scratch/
+*.lnk
+Thumbs.db
+desktop.ini
+.DS_Store
