@@ -16,6 +16,8 @@
 [![Safety CI](https://github.com/0xdatprofile/vxnqr-smart-cleaner-pro/actions/workflows/ci.yml/badge.svg)](https://github.com/0xdatprofile/vxnqr-smart-cleaner-pro/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-A855F7?style=for-the-badge)](LICENSE)
 
+[![Featured on Chợ Dev](https://chodev.pro/api/badges/vxnqr-smart-cleaner-pro?theme=light)](https://chodev.pro/p/vxnqr-smart-cleaner-pro?utm_source=chodev_badge&utm_medium=readme&utm_campaign=featured_on_chodev&ref=badge-vxnqr-smart-cleaner-pro)
+
 [Cài đặt nhanh](#-cài-đặt--chạy-nhanh-30-giây) · [Tính năng nổi bật](#-tính-năng-chuyên-sâu) · [Khiên bảo vệ 7 lớp](#-khiên-bảo-vệ-cứng-7-lớp) · [Hướng dẫn Windows chi tiết](docs/SETUP-WINDOWS.md) · [Kiến trúc an toàn](docs/SAFETY-ARCHITECTURE.md)
 
 </div>
