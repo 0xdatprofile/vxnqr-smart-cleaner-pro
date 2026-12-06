@@ -1,0 +1,49 @@
+name: Windows Safety & Syntax CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify UTF-8 without BOM and CRLF line endings on .bat files
+        shell: pwsh
+        run: |
+          foreach ($file in @('VXNQR-Smart-Cleaner-Pro.bat', 'Create-Desktop-Shortcut.bat')) {
+            $bytes = [System.IO.File]::ReadAllBytes($file)
+            if ($bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+              throw "$file must NOT contain UTF-8 BOM!"
+            }
+            $raw = [System.IO.File]::ReadAllText($file, [System.Text.Encoding]::UTF8)
+            if ($raw -notmatch "`r`n") {
+              throw "$file must use Windows CRLF line endings!"
+            }
+            Write-Host "[OK] $file encoding & CRLF verified ($($bytes.Length) bytes)"
+          }
+
+      - name: Verify embedded PowerShell 5.1 AST syntax (0 parse errors)
+        shell: powershell
+        run: |
+          $lines = [System.IO.File]::ReadAllLines('VXNQR-Smart-Cleaner-Pro.bat', [System.Text.Encoding]::UTF8)
+          $idx = [Array]::IndexOf($lines, '###__VXNQR_POWERSHELL_ENGINE__###')
+          if ($idx -lt 0) { throw 'Engine marker missing' }
+          $code = ($lines[($idx+1)..($lines.Length-1)] -join "`r`n")
+          $tokens = $null; $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseInput($code, [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+          Write-Host "[OK] PowerShell 5.1 AST parse errors: 0"
+
+      - name: Run 7-Layer Safety Shield --self-test via cmd.exe
+        shell: cmd
+        run: |
+          VXNQR-Smart-Cleaner-Pro.bat --self-test
