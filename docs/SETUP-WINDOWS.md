@@ -1,98 +1,54 @@
-# Hướng dẫn Cài đặt & Sử dụng trên Windows 10 / 11 (Phiên bản v2.0)
+# Hướng dẫn Cài đặt & Sử dụng trên Windows 10 / 11 (Phiên bản v3.0 Hybrid)
 
-Tài liệu này hướng dẫn từng bước rõ ràng nhất để bất kỳ ai sử dụng Windows 10 hoặc Windows 11 đều có thể tải về, gắn icon đẹp trên Desktop và vận hành **VXNQR Smart Cleaner Pro v2.0** an toàn 100%.
+Tài liệu này hướng dẫn từng bước để bạn thiết lập và khai thác trọn vẹn cả **Giao diện Đồ họa Dark-Glass WPF** lẫn **Giao diện Terminal CMD** của **VXNQR Smart Cleaner Pro v3.0** trên Windows 10 và Windows 11.
 
 ---
 
 ## 1. Yêu cầu hệ thống
 
-- **Hệ điều hành**: Windows 10 (1809 trở lên) hoặc Windows 11 (64-bit / 32-bit).
-- **Thành phần có sẵn**: Chỉ sử dụng `cmd.exe` và **Windows PowerShell 5.1** tích hợp sẵn trong Windows — **không cần cài Python, Node.js hay .NET thêm**.
-- **Quyền hạn**: Quyền **Administrator** (công cụ tự động bật hộp thoại UAC khi mở; riêng lệnh kiểm thử `--self-test` chạy được ngay cả khi không cần UAC).
+- **Hệ điều hành**: Windows 10 (1809+) hoặc Windows 11.
+- **Không cần cài đặt phần mềm phụ trợ**: Chỉ dùng `cmd.exe`, **Windows PowerShell 5.1** và thư viện đồ họa `WPF (.NET Framework)` tích hợp sẵn trong mọi bản Windows chuẩn.
+- **Quyền hạn**: Quyền **Administrator** (tự động xin quyền qua hộp thoại UAC khi mở; riêng `--self-test` và `--check-update` không cần UAC).
 
 ---
 
-## 2. Hai cách cài đặt trên máy Windows
+## 2. Hai cách cài đặt nhanh
 
-### Cách A — Dùng siêu gọn với 1 tệp `.bat` duy nhất (Portable)
+### Cách A — Dùng ngay 1 tệp `.bat` duy nhất (Portable)
+1. Tải tệp **`VXNQR-Smart-Cleaner-Pro.bat`** từ trang chủ hoặc mục **Releases (`v3.0.0`)**.
+2. Lưu ra **Desktop** → chuột phải chọn **Properties** → tích **Unblock** (nếu có) → **OK**.
+3. **Nhấp đúp chuột** để mở trực tiếp **cửa sổ đồ họa Dark-Glass v3.0**!
 
-Phù hợp khi muốn đặt ngay trên Desktop, chép vào USB kỹ thuật hoặc gửi nhanh cho bạn bè:
-
-1. Tải tệp **`VXNQR-Smart-Cleaner-Pro.bat`** từ trang chủ repo hoặc mục **Releases (`v2.0.0`)**.
-2. Đặt tệp tại **Desktop** (hoặc bất kỳ thư mục nào).
-3. Bỏ chặn SmartScreen 1 lần duy nhất (nếu tải qua trình duyệt):
-   - Nhấp **chuột phải** vào `VXNQR-Smart-Cleaner-Pro.bat` → chọn **Properties** (Thuộc tính).
-   - Ở góc dưới tab **General**, tích **Unblock** → bấm **Apply** → **OK**.
-4. **Nhấp đúp chuột** vào tệp → bấm **Yes** ở cửa sổ UAC để mở giao diện chính.
-
-> Nếu chưa tích Unblock mà mở thẳng, Windows SmartScreen có thể hiện bảng xanh **"Windows protected your PC"**. Bạn chỉ cần bấm **More info** → **Run anyway** (toàn bộ mã nguồn là văn bản thuần 100%, không mã hóa ẩn, có thể mở bằng Notepad kiểm tra bất kỳ lúc nào).
-
-### Cách B — Cài đặt đầy đủ kèm Icon Logo đẹp trên Desktop (Khuyên dùng)
-
-1. **Tải toàn bộ dự án**:
-   - **Bằng trình duyệt**: Bấm nút xanh **Code** → **Download ZIP** → giải nén vào thư mục cố định (ví dụ: `C:\Tools\vxnqr-smart-cleaner-pro\`).
-   - **Hoặc bằng Git**:
-     ```powershell
-     git clone https://github.com/0xdatprofile/vxnqr-smart-cleaner-pro.git C:\Tools\vxnqr-smart-cleaner-pro
-     ```
-2. Nhấp đúp chuột vào **`Create-Desktop-Shortcut.bat`** (hoặc bấm phím **`7`** ngay trong menu chính của công cụ).
-3. Biểu tượng **`VXNQR Smart Cleaner Pro`** gắn sẵn logo `assets\icon.ico` và quyền Administrator sẽ xuất hiện ngay trên Desktop.
+### Cách B — Cài đặt đầy đủ kèm Lối tắt Icon Logo trên Desktop
+1. Tải ZIP dự án (hoặc `git clone https://github.com/0xdatprofile/vxnqr-smart-cleaner-pro.git`).
+2. Nhấp đúp **`Create-Desktop-Shortcut.bat`** (hoặc bấm nút **Ghim Lối Tắt + Icon Logo** trong tab `06 · Cập Nhật & Cài Đặt`).
 
 ---
 
-## 3. Quy trình vận hành chuẩn cho máy mượt & bền ổ cứng nhất
+## 3. Hướng dẫn sử dụng 6 phân hệ trên Giao diện Dark-Glass GUI
 
-Khi mở công cụ, thanh tiêu đề tự động hiển thị trực tiếp **tình trạng S.M.A.R.T ổ cứng (NVMe/SSD, nhiệt độ, TRIM)** và **mức sử dụng RAM**. Bạn chỉ cần **bấm trực tiếp phím số `[0–7]`** (không cần nhấn Enter):
+Ngay khi mở lên, 3 thẻ trên cùng hiển thị trực tiếp **Dung lượng ổ C:**, **Bộ nhớ RAM thực tế** (tự cập nhật mỗi 2.7 giây + nút `⚡ Thu RAM` nhanh) và **Chỉ số S.M.A.R.T NVMe/SSD**. Bạn có thể chuyển đổi linh hoạt sang chế độ `CMD` bất cứ lúc nào bằng nút **`>_ Chế độ CMD`** ở góc trên bên phải.
 
-### Bước 1 — Quét thử xem trực tiếp Live Request Log (Phím `1`)
-
-- Chế độ **Dry-Run (0% xóa)** chạy qua đủ 5 tầng mở rộng + Heuristic v2.0.
-- Bạn sẽ thấy từng dòng yêu cầu `REQ#001`, `REQ#002`... chạy mượt trên `cmd.exe`, hiển thị rõ tệp nào được nhận diện là rác, mục nào đã sạch `0 B` và mục nào được `[KHIÊN]` khóa bảo vệ.
-
-### Bước 2 — Dọn thông minh an toàn (Phím `2` — Khuyên dùng định kỳ)
-
-- Dọn sạch toàn bộ rác kỹ thuật 5 tầng + 7 chữ ký Heuristic ngoài vùng.
-- **Mẹo tối đa dung lượng**: Đóng các trình duyệt (**Chrome, Edge, Brave, Opera GX, Firefox...**) và ứng dụng chat/media (**Discord, Teams, Slack, Steam**) trước khi bấm phím `2` nếu muốn dọn luôn bộ đệm của chúng (công cụ vẫn giữ nguyên **100% Cookie, đăng nhập, lịch sử, Extension và dự án**).
-
-### Bước 3 — Tối ưu chuyên sâu Pro (Phím `3` — Nên chạy 1 lần mỗi tháng)
-
-Chạy toàn bộ mục `[2]` và kiểm tra thêm 5 hạng mục tầng sâu:
-1. Gỡ các gói `Microsoft.WindowsAppRuntime` cũ không còn ứng dụng nào phụ thuộc.
-2. Bật khiên `FullLiveReportsMax = 0` chặn Windows tự sinh tệp dump GPU 15–20 GB.
-3. Tắt NTFS Reserved Storage (~5–7 GB, chỉ gợi ý khi ổ C còn trống > 80 GB).
-4. Dọn cache an toàn trong WSL2 Ubuntu mà không tắt WSL.
-5. **Nén WOF LZX thông minh**: Tự kiểm tra và **bỏ qua các thư mục SDK đã được nén từ trước** để tránh ghi lặp lại lên ổ SSD.
-
-### Bước 4 — Trung tâm Fix Lag & Tối ưu RAM / Mạng / FPS (Phím `4` — Mới ở v2.0)
-
-Bấm phím **`4`** để mở bảng điều khiển tăng tốc thời gian thực:
-- **`[A]` Tối ưu toàn diện 1 chạm ★**: Tự sao lưu Registry gốc → Giải phóng RAM rảnh → Làm sạch DNS & khôi phục chuẩn `TCP Auto-Tuning = normal` → Giảm độ trễ menu & ưu tiên khung hình GPU/MMCSS chuẩn Microsoft → Xác thực lệnh `TRIM` bảo vệ ổ SSD.
-- **`[R]` Giải phóng RAM tức thì (2 giây)**: Thu gọn Working-Set của các tiến trình chạy nền mà không làm văng ứng dụng đang mở.
-- **`[N]` Tối ưu Mạng, DNS & Đo Ping**: Làm mới bộ đệm mạng mà không làm rớt SSH/VPN, đo trực tiếp độ trễ kết nối tới Cloudflare (`1.1.1.1:443`) trước và sau.
-- **`[P]` Chế độ Nguồn điện thông minh**: Tự nhận biết **Máy bàn (Desktop)** hay **Laptop (có Pin)** để tư vấn chuyển `Balanced`, `High Performance` hoặc `Ultimate Performance` (chống nhân bản trùng lặp GUID).
-- **`[U]` Hoàn tác 100% về mặc định gốc**: Khôi phục nguyên trạng toàn bộ khóa Registry từ bản sao lưu `%LOCALAPPDATA%\VXNQR-Cleaner\backups\registry-default-backup.json` và đưa gói nguồn về `Balanced`.
-
-### Bước 5 — Kiểm tra S.M.A.R.T SSD & Tạo điểm khôi phục (Phím `5` và `6`)
-
-- Phím **`5`**: Xem bảng chỉ số S.M.A.R.T NAND (Nhiệt độ, Độ mòn `%`, Giờ chạy, trạng thái TRIM), Top 10 thư mục nặng nhất, Top 10 tệp ≥ 300 MB và gợi ý các thư mục `AppData` cũ > 120 ngày không còn dùng.
-- Phím **`6`**: Tạo nhanh 1 **System Restore Point** sạch.
+1. **Tab `01 · Quét & Dọn Rác Sâu`**:
+   - Bấm **Quét Thử (Dry-Run)** để xem trước toàn bộ các mục rác và dung lượng dự kiến ngay dưới khung **Live Request Stream Console** (`0%` xóa tệp).
+   - Bấm **Dọn Thông Minh An Toàn ★** để dọn 5 tầng + 7 chữ ký Heuristic.
+   - Bấm **Chạy Tối Ưu Tầng Sâu PRO** sau khi tích chọn các tùy chọn nâng cao mong muốn (Khiên chặn Dump GPU 18 GB, tắt Reserved Storage, hoặc Nén WOF LZX).
+2. **Tab `02 · Fix Lag & Tăng Tốc`**:
+   - Bấm **Tối Ưu Toàn Diện 1 Chạm ★** để thu hồi RAM nền + làm sạch DNS/TCP Auto-Tuning + giảm trễ UI/MMCSS chuẩn Microsoft + kiểm tra TRIM SSD (hệ thống tự tạo bản sao lưu `registry-default-backup.json` trước khi đổi).
+   - Bấm **Hoàn Tác 100% Mặc Định Gốc** bất cứ lúc nào để khôi phục nguyên trạng ban đầu.
+3. **Tab `03 · Dọn Dự Án Dev Cũ`**:
+   - Chọn thư mục chứa các dự án lập trình của bạn (ví dụ `C:\Projects`) → chọn số ngày nghỉ (`>= 30 ngày` hoặc `>= 60 ngày`) → bấm **Quét Dự Án**.
+   - Tích chọn các dòng `node_modules` / Rust `target` / `.next` muốn thu hồi dung lượng rồi bấm **Dọn Các Mục Đã Tích** (mã nguồn, `.git` và tệp `.md` được giữ nguyên 100%).
+4. **Tab `04 · Quản Lý Khởi Động`**:
+   - Bấm **Làm mới danh sách** → chọn ứng dụng khởi động ngầm không cần thiết → bấm **Tạm tắt mục đang chọn** (được lưu vào kho `startup-vault.json` để bật lại bất kỳ lúc nào). Các mục `🔒 BẢO VỆ` (Defender, Driver, UniKey/EVKey) được khóa cứng an toàn.
+5. **Tab `05 · Bác Sĩ Sửa Lỗi Win`**:
+   - Cung cấp 6 nút chữa lỗi 1 chạm: **Chữa lỗi Mạng & gỡ Proxy chết sau VPN**, **Chữa Icon trắng & làm mới Explorer**, **Sửa kẹt Windows Update**, **Kiểm tra nhanh `DISM + SFC`**, **Quét & tự vá sâu `SFC /scannow`**, và **Tạo System Restore Point**.
+6. **Tab `06 · Cập Nhật & Cài Đặt`**:
+   - Bấm **Kiểm tra bản mới** để đối chiếu với GitHub Releases và bấm **Cập nhật OTA ngay** khi có phiên bản mới.
 
 ---
 
-## 4. Cách hoàn tác (Undo) mọi thiết lập
-
-- **Với các tối ưu Fix Lag (Mục `[4]`)**: Chỉ cần mở công cụ → bấm **`4`** → bấm **`U`** (hoặc chạy lệnh `VXNQR-Smart-Cleaner-Pro.bat --undo-tweaks`).
-- **Với các tùy chọn tầng sâu ở chế độ `[3] Pro`**:
-
-| Tùy chọn Pro | Lệnh hoàn tác về mặc định Windows |
-| :--- | :--- |
-| Bật lại NTFS Reserved Storage | `dism /Online /Set-ReservedStorageState /State:Enabled` |
-| Bật lại Full Live Kernel Reports | `Remove-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl\FullLiveKernelReports" -Name "FullLiveReportsMax"` |
-| Giải nén WOF LZX cho 1 thư mục | `compact /u /s:"C:\Duong\Dan\Thu\Muc" /a /i` |
-
----
-
-## 5. Đặt lịch tự động dọn rác hằng tuần
+## 4. Đặt lịch tự động dọn rác định kỳ
 
 ```powershell
 $action   = New-ScheduledTaskAction -Execute "cmd.exe" -Argument '/c "C:\Tools\vxnqr-smart-cleaner-pro\VXNQR-Smart-Cleaner-Pro.bat" --auto-safe'
@@ -100,5 +56,3 @@ $trigger  = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 12:00PM
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries
 Register-ScheduledTask -TaskName "VXNQR-Weekly-Safe-Clean" -Action $action -Trigger $trigger -Settings $settings -RunLevel Highest -Force
 ```
-
-Nhật ký chi tiết từng tệp luôn được lưu minh bạch tại: `%LOCALAPPDATA%\VXNQR-Cleaner\logs\`.
