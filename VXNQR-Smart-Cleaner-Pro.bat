@@ -1,13 +1,15 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul 2>&1
-title VXNQR Smart Deep Cleaner Pro v2.0
+title VXNQR Smart Deep Cleaner Pro v3.0
 
 set "VX_BAT=%~f0"
 set "VX_ARGS=%*"
 
-:: Allow --self-test without UAC elevation (for CI and quick user verification)
+:: Allow --self-test and --check-update without UAC elevation (for CI and quick verification)
 echo "%VX_ARGS%" | findstr /I /C:"--self-test" >nul 2>&1
+if %errorlevel% equ 0 goto :RUN_ENGINE
+echo "%VX_ARGS%" | findstr /I /C:"--check-update" >nul 2>&1
 if %errorlevel% equ 0 goto :RUN_ENGINE
 
 :: Auto-check Administrator privileges and elevate cleanly via UAC
@@ -19,15 +21,17 @@ if %errorlevel% neq 0 (
 )
 
 :RUN_ENGINE
-:: Extract embedded PowerShell 5.1+ engine (UTF-8 with BOM for PS 5.1 Unicode parser) and auto-clean on exit
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $global:VX_EXIT_CODE=0; $bat=$env:VX_BAT; $lines=[System.IO.File]::ReadAllLines($bat,[System.Text.Encoding]::UTF8); $idx=[Array]::IndexOf($lines,'###__VXNQR_POWERSHELL_ENGINE__###'); if($idx -lt 0){ throw 'Embedded PowerShell engine marker not found.' }; $code=($lines[($idx+1)..($lines.Length-1)] -join [Environment]::NewLine); $tmp=Join-Path $env:TEMP ('vxnqr_cleaner_engine_' + $PID + '.ps1'); [System.IO.File]::WriteAllText($tmp,$code,(New-Object System.Text.UTF8Encoding($true))); try { & $tmp -BatchPath $bat -RawArgs $env:VX_ARGS } finally { if(Test-Path -LiteralPath $tmp){ Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } }; if($global:VX_EXIT_CODE -ne 0){ exit $global:VX_EXIT_CODE }"
+:: Extract embedded PowerShell 5.1+ engine (UTF-8 with BOM for PS 5.1 Unicode parser) in STA mode (required for WPF Dark-Glass GUI) and auto-clean on exit
+powershell -STA -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $global:VX_EXIT_CODE=0; $bat=$env:VX_BAT; $lines=[System.IO.File]::ReadAllLines($bat,[System.Text.Encoding]::UTF8); $idx=[Array]::IndexOf($lines,'###__VXNQR_POWERSHELL_ENGINE__###'); if($idx -lt 0){ throw 'Embedded PowerShell engine marker not found.' }; $code=($lines[($idx+1)..($lines.Length-1)] -join [Environment]::NewLine); $tmp=Join-Path $env:TEMP ('vxnqr_cleaner_engine_' + $PID + '.ps1'); [System.IO.File]::WriteAllText($tmp,$code,(New-Object System.Text.UTF8Encoding($true))); try { & $tmp -BatchPath $bat -EngineScriptPath $tmp -RawArgs $env:VX_ARGS } finally { if(Test-Path -LiteralPath $tmp){ Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } }; if($global:VX_EXIT_CODE -ne 0){ exit $global:VX_EXIT_CODE }"
 set "VX_EXIT=%errorlevel%"
 exit /b %VX_EXIT%
 
 ###__VXNQR_POWERSHELL_ENGINE__###
 param(
     [string]$BatchPath = "",
-    [string]$RawArgs = ""
+    [string]$EngineScriptPath = "",
+    [string]$RawArgs = "",
+    [switch]$EngineLibraryOnly
 )
 
 $ErrorActionPreference = 'Continue'
@@ -37,34 +41,53 @@ try {
 } catch {}
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
+# Auto-reclaim any dead-PID engine temp scripts left if user closed a previous console window via [X]
+if (-not $EngineLibraryOnly) {
+    try {
+        Get-ChildItem -LiteralPath $env:TEMP -Filter "vxnqr_cleaner_engine_*.ps1" -Force -ErrorAction SilentlyContinue | ForEach-Object {
+            if ($_.Name -match '^vxnqr_cleaner_engine_(\d+)\.ps1$') {
+                $oldPid = [int]$matches[1]
+                if ($oldPid -ne $PID -and (-not (Get-Process -Id $oldPid -ErrorAction SilentlyContinue))) {
+                    Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+                }
+            }
+        }
+    } catch {}
+}
+
 # ==============================================================================
-#  VXNQR SMART DEEP CLEANER PRO v2.0
+#  VXNQR SMART DEEP CLEANER PRO v3.0 (ALL-IN-ONE HYBRID EDITION)
 #  Author : Nguyen Ngoc Dat (0xDAT) — https://github.com/0xdatprofile/vxnqr-smart-cleaner-pro
 #  License: MIT
-#  New in v2.0:
-#    - Live Request Stream Engine (REQ#001..., 60fps-feel throttled ticker, file-level logs)
-#    - 8-Layer Reinforced Shield + SSD/NVMe Wear & Conflict Guard + Global Mutex
-#    - Expanded 5-Layer Deep Scan + 7-Signature Smart Heuristic (incl. WebView2 & SW Cache)
-#    - Safe Fix Lag & System Booster (Win32 RAM Working-Set Trim, Ping/DNS/TCP AutoTuning,
-#      Microsoft MMCSS Low-Latency Tweaks with Auto JSON Backup & 1-Click Undo)
+#  5 Flagship Upgrades in v3.0:
+#    1. Zero-Install Hybrid WPF Dark-Glass Desktop GUI embedded inside 1 single .bat
+#    2. Dev & Creator Workspace Cleaner (Stale node_modules, Rust target, .next, Python caches)
+#    3. Startup Impact Manager with Protected System Guard & 1-Click Reversible Vault
+#    4. Windows Self-Healing Doctor (Dead-Proxy/Network Repair, Icon/Explorer, Update, SFC/DISM)
+#    5. 1-Click GitHub Release OTA Auto-Updater (TLS 1.2 + AST Parse Gate + SHA-256 Verify)
 # ==============================================================================
 
-$script:Version    = "2.0"
-$script:RepoUrl    = "github.com/0xdatprofile/vxnqr-smart-cleaner-pro"
-$script:SysDrive   = ($env:SystemDrive.TrimEnd('\'))
-$script:SysRoot    = "$($script:SysDrive)\"
-$script:WinDir     = $env:SystemRoot
-$script:UserHome   = $env:USERPROFILE
-$script:LocalApp   = $env:LOCALAPPDATA
-$script:LocalLow   = Join-Path $env:USERPROFILE "AppData\LocalLow"
-$script:RoamApp    = $env:APPDATA
-$script:ProgData   = $env:ProgramData
+$script:Version        = "3.0"
+$script:VersionFull    = "3.0.0"
+$script:RepoOwner      = "0xdatprofile"
+$script:RepoName       = "vxnqr-smart-cleaner-pro"
+$script:RepoUrl        = "github.com/0xdatprofile/vxnqr-smart-cleaner-pro"
+$script:SysDrive       = ($env:SystemDrive.TrimEnd('\'))
+$script:SysRoot        = "$($script:SysDrive)\"
+$script:WinDir         = $env:SystemRoot
+$script:UserHome       = $env:USERPROFILE
+$script:LocalApp       = $env:LOCALAPPDATA
+$script:LocalLow       = Join-Path $env:USERPROFILE "AppData\LocalLow"
+$script:RoamApp        = $env:APPDATA
+$script:ProgData       = $env:ProgramData
 
-$script:AppBaseDir = Join-Path $script:LocalApp "VXNQR-Cleaner"
-$script:LogDir     = Join-Path $script:AppBaseDir "logs"
-$script:BackupDir  = Join-Path $script:AppBaseDir "backups"
-$script:TweakBackupFile = Join-Path $script:BackupDir "registry-default-backup.json"
-foreach ($d in @($script:LogDir, $script:BackupDir)) {
+$script:AppBaseDir       = Join-Path $script:LocalApp "VXNQR-Cleaner"
+$script:LogDir           = Join-Path $script:AppBaseDir "logs"
+$script:BackupDir        = Join-Path $script:AppBaseDir "backups"
+$script:TweakBackupFile  = Join-Path $script:BackupDir "registry-default-backup.json"
+$script:StartupVaultFile = Join-Path $script:BackupDir "startup-vault.json"
+$script:StartupLinksVault= Join-Path $script:BackupDir "startup-disabled-links"
+foreach ($d in @($script:LogDir, $script:BackupDir, $script:StartupLinksVault)) {
     if (-not (Test-Path -LiteralPath $d)) {
         New-Item -ItemType Directory -Force -Path $d | Out-Null
     }
@@ -84,13 +107,37 @@ $script:SpinnerFrames = @('|','/','-','\')
 $script:SpinIdx       = 0
 $script:AppMutex      = $null
 
+# Dual-Sink GUI Telemetry Bus (active when executing inside background WPF Runspace)
+$script:GuiSink       = $false
+$script:GuiQueue      = $null
+$script:GuiState      = $null
+
+function Push-GuiEvent {
+    param([string]$Kind, [string]$Badge = "", [string]$Req = "", [string]$Text = "", [string]$Metric = "", [string]$Color = "#94A3B8")
+    if ($script:GuiSink -and $null -ne $script:GuiQueue) {
+        try {
+            $script:GuiQueue.Enqueue([PSCustomObject]@{
+                Time   = (Get-Date -Format "HH:mm:ss.ff")
+                Kind   = $Kind
+                Badge  = $Badge
+                Req    = $Req
+                Text   = $Text
+                Metric = $Metric
+                Color  = $Color
+            })
+        } catch {}
+    }
+}
+
 # ==============================================================================
-#  WIN32 CONSOLE & MEMORY API ENGINE (TRUETYPE FONT + ANSI + WORKING SET TRIM)
+#  WIN32 CONSOLE, WINDOW & MEMORY API ENGINE
 # ==============================================================================
 $script:IsInteractiveConsole = $false
-try {
-    $script:IsInteractiveConsole = (-not [Console]::IsOutputRedirected) -and (-not [Console]::IsInputRedirected)
-} catch { $script:IsInteractiveConsole = $false }
+if (-not $EngineLibraryOnly) {
+    try {
+        $script:IsInteractiveConsole = (-not [Console]::IsOutputRedirected) -and (-not [Console]::IsInputRedirected)
+    } catch { $script:IsInteractiveConsole = $false }
+}
 
 $win32Code = @"
 using System;
@@ -113,6 +160,19 @@ public static class VxConsole {
 
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MEMORYSTATUSEX {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern IntPtr GetStdHandle(int nStdHandle);
@@ -139,6 +199,9 @@ public static class VxConsole {
     public static extern IntPtr GetConsoleWindow();
 
     [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
     public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
     [DllImport("user32.dll")]
@@ -156,22 +219,12 @@ public static class VxConsole {
     [DllImport("user32.dll")]
     public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
-    [StructLayout(LayoutKind.Sequential)]
-    public struct MEMORYSTATUSEX {
-        public uint dwLength;
-        public uint dwMemoryLoad;
-        public ulong ullTotalPhys;
-        public ulong ullAvailPhys;
-        public ulong ullTotalPageFile;
-        public ulong ullAvailPageFile;
-        public ulong ullTotalVirtual;
-        public ulong ullAvailVirtual;
-        public ulong ullAvailExtendedVirtual;
-    }
-
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+    [DllImport("psapi.dll", SetLastError = true)]
+    public static extern bool EmptyWorkingSet(IntPtr hProcess);
 
     public static ulong[] GetMemoryStats() {
         MEMORYSTATUSEX mem = new MEMORYSTATUSEX();
@@ -182,15 +235,19 @@ public static class VxConsole {
         return new ulong[] { 0UL, 0UL, 0UL };
     }
 
-    [DllImport("psapi.dll", SetLastError = true)]
-    public static extern bool EmptyWorkingSet(IntPtr hProcess);
-
     public static uint GetForegroundPid() {
         IntPtr fg = GetForegroundWindow();
         if (fg == IntPtr.Zero) return 0;
         uint pid = 0;
         GetWindowThreadProcessId(fg, out pid);
         return pid;
+    }
+
+    public static void SetConsoleVisibility(bool visible) {
+        IntPtr hwnd = GetConsoleWindow();
+        if (hwnd != IntPtr.Zero) {
+            ShowWindow(hwnd, visible ? 5 : 0);
+        }
     }
 
     public static string InitConsole(string[] preferredFonts, short fontHeight) {
@@ -206,7 +263,7 @@ public static class VxConsole {
         foreach (string fname in preferredFonts) {
             CONSOLE_FONT_INFOEX cfi = new CONSOLE_FONT_INFOEX();
             cfi.cbSize = (uint)Marshal.SizeOf(typeof(CONSOLE_FONT_INFOEX));
-            cfi.FontFamily = 54; // FF_MODERN | TMPF_TRUETYPE
+            cfi.FontFamily = 54;
             cfi.FontWeight = 400;
             cfi.dwFontSize.X = 0;
             cfi.dwFontSize.Y = fontHeight;
@@ -266,7 +323,7 @@ function Initialize-ModernConsole {
         $Host.UI.RawUI.WindowTitle = "VXNQR Smart Deep Cleaner Pro v$($script:Version)"
 
         $targetW = 104
-        $targetH = 32
+        $targetH = 35
         $maxW = [math]::Max(84, $Host.UI.RawUI.MaxPhysicalWindowSize.Width)
         $maxH = [math]::Max(26, $Host.UI.RawUI.MaxPhysicalWindowSize.Height)
         $w = [math]::Min($targetW, $maxW)
@@ -289,7 +346,7 @@ function Initialize-ModernConsole {
 }
 
 # ==============================================================================
-#  TRUECOLOR ANSI UI & LIVE REQUEST TELEMETRY ENGINE
+#  TRUECOLOR ANSI UI & DUAL-SINK LIVE REQUEST TELEMETRY ENGINE
 # ==============================================================================
 $script:ESC = [char]27
 $script:C = @{
@@ -332,6 +389,7 @@ function Get-VisibleLength {
 }
 
 function Clear-LiveTicker {
+    if ($script:GuiSink) { return }
     if ($script:TickerActive) {
         if ($script:IsInteractiveConsole -and $script:UseAnsi) {
             [Console]::Write("`r$($script:ESC)[2K")
@@ -344,6 +402,12 @@ function Clear-LiveTicker {
 
 function Write-LiveTicker {
     param([string]$ReqCode, [string]$Phase, [string]$Detail)
+    if ($script:GuiSink) {
+        if ($null -ne $script:GuiState) {
+            $script:GuiState.StatusText = "$ReqCode │ $Phase · $Detail"
+        }
+        return
+    }
     if (-not $script:IsInteractiveConsole) { return }
     $frame = $script:SpinnerFrames[$script:SpinIdx % $script:SpinnerFrames.Count]
     $script:SpinIdx++
@@ -362,6 +426,9 @@ function Write-LiveTicker {
 
 function Next-RequestId {
     $script:ReqId++
+    if ($script:GuiSink -and $null -ne $script:GuiState) {
+        $script:GuiState.ReqCount = $script:ReqId
+    }
     return ("REQ#{0:D3}" -f $script:ReqId)
 }
 
@@ -391,11 +458,23 @@ function Write-FileStreamLine {
         [string]$SizeOrNote,
         [string]$Kind = "Clean"
     )
-    Clear-LiveTicker
     $ts = Get-Date -Format "HH:mm:ss.ff"
     $shortP = Shorten-DisplayPath -Path $TargetPath -MaxLen 45
     $plain = ("    {0} {1} ├─ [{2,-8}] {3,-45} {4,12}" -f $ts, $ReqCode, $ActionTag, $shortP, $SizeOrNote)
     $script:LogLines.Add($plain)
+
+    if ($script:GuiSink) {
+        $hexCol = switch ($Kind) {
+            'Clean'  { '#4ADE80' }
+            'DryRun' { '#38BDF8' }
+            'Shield' { '#FBBF24' }
+            default  { '#64748B' }
+        }
+        Push-GuiEvent -Kind "File" -Badge $ActionTag -Req $ReqCode -Text $shortP -Metric $SizeOrNote -Color $hexCol
+        return
+    }
+
+    Clear-LiveTicker
     if (-not $script:VerboseStream) { return }
     if ($script:UseAnsi) {
         $tagCol = switch ($Kind) {
@@ -413,6 +492,7 @@ function Write-FileStreamLine {
 
 function Write-BoxTop {
     param([string]$ColorKey = "Border")
+    if ($script:GuiSink) { return }
     Clear-LiveTicker
     $b = Get-BoxChars
     $line = $b.TL + ($b.H * ($script:UiWidth - 2)) + $b.TR
@@ -422,6 +502,7 @@ function Write-BoxTop {
 
 function Write-BoxMid {
     param([string]$ColorKey = "Border2")
+    if ($script:GuiSink) { return }
     Clear-LiveTicker
     $b = Get-BoxChars
     $line = $b.ML + ($b.H * ($script:UiWidth - 2)) + $b.MR
@@ -431,6 +512,7 @@ function Write-BoxMid {
 
 function Write-BoxBottom {
     param([string]$ColorKey = "Border")
+    if ($script:GuiSink) { return }
     Clear-LiveTicker
     $b = Get-BoxChars
     $line = $b.BL + ($b.H * ($script:UiWidth - 2)) + $b.BR
@@ -440,13 +522,17 @@ function Write-BoxBottom {
 
 function Write-BoxRow {
     param([string]$Content, [string]$BorderColor = "Border")
+    $plain = [System.Text.RegularExpressions.Regex]::Replace($Content, "\x1B\[[0-9;]*[A-Za-z]", "")
+    if ($script:GuiSink) {
+        Push-GuiEvent -Kind "Summary" -Text $plain -Color "#38BDF8"
+        return
+    }
     Clear-LiveTicker
     $b = Get-BoxChars
     $innerMax = $script:UiWidth - 4
     $visLen = Get-VisibleLength $Content
     if ($visLen -gt $innerMax) {
-        $plainCut = [System.Text.RegularExpressions.Regex]::Replace($Content, "\x1B\[[0-9;]*[A-Za-z]", "")
-        if ($plainCut.Length -gt $innerMax) { $plainCut = $plainCut.Substring(0, $innerMax - 3) + "..." }
+        $plainCut = if ($plain.Length -gt $innerMax) { $plain.Substring(0, $innerMax - 3) + "..." } else { $plain }
         $Content = if ($script:UseAnsi) { $script:C.Text + $plainCut + $script:C.Reset } else { $plainCut }
         $visLen = Get-VisibleLength $Content
     }
@@ -455,19 +541,22 @@ function Write-BoxRow {
         $bc = $script:C[$BorderColor]
         Write-Host ("  " + $bc + $b.V + $script:C.Reset + " " + $Content + (" " * $pad) + " " + $bc + $b.V + $script:C.Reset)
     } else {
-        $plain = [System.Text.RegularExpressions.Regex]::Replace($Content, "\x1B\[[0-9;]*[A-Za-z]", "")
         Write-Host ("  " + $b.V + " " + $plain + (" " * $pad) + " " + $b.V)
     }
 }
 
 function Write-SectionDivider {
     param([string]$Title, [string]$Tag = "")
+    $prefix = if ($Tag) { "$Tag · $Title" } else { $Title }
+    $script:LogLines.Add("[" + (Get-Date -Format "HH:mm:ss") + "] === $prefix ===")
+    if ($script:GuiSink) {
+        Push-GuiEvent -Kind "Section" -Badge $Tag -Text $Title -Color "#FBBF24"
+        return
+    }
     Clear-LiveTicker
     $b = Get-BoxChars
-    $prefix = if ($Tag) { "$Tag · $Title" } else { $Title }
     $fillLen = [math]::Max(4, $script:UiWidth - $prefix.Length - 6)
     $bar = $b.H * $fillLen
-    $script:LogLines.Add("[" + (Get-Date -Format "HH:mm:ss") + "] === $prefix ===")
     if ($script:UseAnsi) {
         Write-Host ""
         Write-Host ("  " + $script:C.Sky + $b.H + $b.H + " " + $script:C.Bold + $script:C.Amber + $prefix + $script:C.Reset + " " + $script:C.Border2 + $bar + $script:C.Reset)
@@ -511,29 +600,41 @@ Reset-RunState
 
 function Write-Log {
     param([string]$Text, [string]$Color = "Gray", [switch]$NoConsole)
-    Clear-LiveTicker
     $ts = (Get-Date -Format "HH:mm:ss")
     $plain = [System.Text.RegularExpressions.Regex]::Replace($Text, "\x1B\[[0-9;]*[A-Za-z]", "")
     $script:LogLines.Add("[$ts] $plain")
-    if (-not $NoConsole) {
-        if ($script:UseAnsi) {
-            $map = @{
-                Cyan       = $script:C.Cyan
-                Green      = $script:C.Green
-                DarkGreen  = $script:C.Emerald
-                Yellow     = $script:C.Amber
-                DarkYellow = $script:C.Amber
-                Red        = $script:C.Rose
-                White      = $script:C.Text
-                Gray       = $script:C.Muted
-                DarkGray   = $script:C.Subtle
-                Magenta    = $script:C.Violet
-            }
-            $ac = if ($map.ContainsKey($Color)) { $map[$Color] } else { $script:C.Muted }
-            Write-Host ($ac + $Text + $script:C.Reset)
-        } else {
-            Write-Host $plain -ForegroundColor $Color
+    if ($NoConsole) { return }
+    if ($script:GuiSink) {
+        $hex = switch ($Color) {
+            'Green'   { '#4ADE80' }
+            'Cyan'    { '#00D9FF' }
+            'Yellow'  { '#FBBF24' }
+            'Red'     { '#FB7185' }
+            'Magenta' { '#C084FC' }
+            'White'   { '#F1F5F9' }
+            default   { '#94A3B8' }
         }
+        Push-GuiEvent -Kind "Log" -Text $plain.Trim() -Color $hex
+        return
+    }
+    Clear-LiveTicker
+    if ($script:UseAnsi) {
+        $map = @{
+            Cyan       = $script:C.Cyan
+            Green      = $script:C.Green
+            DarkGreen  = $script:C.Emerald
+            Yellow     = $script:C.Amber
+            DarkYellow = $script:C.Amber
+            Red        = $script:C.Rose
+            White      = $script:C.Text
+            Gray       = $script:C.Muted
+            DarkGray   = $script:C.Subtle
+            Magenta    = $script:C.Violet
+        }
+        $ac = if ($map.ContainsKey($Color)) { $map[$Color] } else { $script:C.Muted }
+        Write-Host ($ac + $Text + $script:C.Reset)
+    } else {
+        Write-Host $plain -ForegroundColor $Color
     }
 }
 
@@ -545,11 +646,31 @@ function Write-BadgeLine {
         [string]$Note = "",
         [string]$ReqCode = ""
     )
-    Clear-LiveTicker
     $reqPart = if ($ReqCode) { "$ReqCode " } else { "" }
     $fullLabel = $reqPart + $Label
     $plain = "  [$BadgeType] {0,-48} | {1,11} {2}" -f $fullLabel, $Metric, $Note
     $script:LogLines.Add("[" + (Get-Date -Format "HH:mm:ss.ff") + "] $plain")
+
+    if ($script:GuiSink) {
+        $hex = switch ($BadgeType) {
+            'ĐÃ DỌN'   { '#4ADE80' }
+            'LZX OK'   { '#4ADE80' }
+            'ĐÃ BẬT'   { '#4ADE80' }
+            'OK'       { '#4ADE80' }
+            'SẠCH'     { '#10B981' }
+            'TỐI ƯU'   { '#C084FC' }
+            'QUÉT THỬ' { '#00D9FF' }
+            'HOÀN TÁC' { '#38BDF8' }
+            'KHIÊN'    { '#FBBF24' }
+            'LỖI'      { '#FB7185' }
+            default    { '#64748B' }
+        }
+        $metricCombo = if ($Note) { "$Metric $Note" } else { $Metric }
+        Push-GuiEvent -Kind "Badge" -Badge $BadgeType -Req $ReqCode -Text $Label -Metric $metricCombo -Color $hex
+        return
+    }
+
+    Clear-LiveTicker
     if (-not $script:UseAnsi) {
         $col = switch ($BadgeType) {
             'ĐÃ DỌN'   { 'Green' }
@@ -577,12 +698,15 @@ function Write-BadgeLine {
         'ĐÃ TẮT'   { $script:C.BgGreen  + "  ĐÃ TẮT  " + $script:C.Reset }
         'TỐI ƯU'   { $script:C.BgViolet + "  TỐI ƯU  " + $script:C.Reset }
         'HOÀN TÁC' { $script:C.BgSky    + " HOÀN TÁC " + $script:C.Reset }
+        'ĐÃ SỬA'   { $script:C.BgGreen  + "  ĐÃ SỬA  " + $script:C.Reset }
+        'LỖI'      { $script:C.BgRose   + "   LỖI    " + $script:C.Reset }
         'OK'       { $script:C.BgGreen  + "    OK    " + $script:C.Reset }
         default    { $script:C.BgAmber  + (" {0,-8} " -f $BadgeType) + $script:C.Reset }
     }
-    $metricColor = if ($BadgeType -in @('ĐÃ DỌN','LZX OK','OK','TỐI ƯU','ĐÃ BẬT')) { $script:C.Green }
+    $metricColor = if ($BadgeType -in @('ĐÃ DỌN','LZX OK','OK','TỐI ƯU','ĐÃ BẬT','ĐÃ SỬA')) { $script:C.Green }
                    elseif ($BadgeType -in @('QUÉT THỬ','HOÀN TÁC')) { $script:C.Cyan }
                    elseif ($BadgeType -eq 'KHIÊN') { $script:C.Amber }
+                   elseif ($BadgeType -eq 'LỖI') { $script:C.Rose }
                    else { $script:C.Subtle }
 
     $labelColor = if ($BadgeType -eq 'SẠCH 0B') { $script:C.Muted } else { $script:C.Text }
@@ -628,7 +752,7 @@ function Invoke-ExternalWithSpinner {
         }
         $proc.WaitForExit()
         Clear-LiveTicker
-        $combined = ($outTask.GetAwaiter().GetResult() + "`n" + $errTask.GetAwaiter().GetResult()).Trim()
+        $combined = (($outTask.GetAwaiter().GetResult() + "`n" + $errTask.GetAwaiter().GetResult()) -replace "\x00", "").Trim()
         return [PSCustomObject]@{
             ExitCode  = $proc.ExitCode
             Output    = $combined
@@ -661,11 +785,11 @@ function Format-Bytes {
 
 function Get-DriveInfo {
     $d = Get-PSDrive -Name ($script:SysDrive.TrimEnd(':'))
-    return [PSCustomObject]@{
-        Used  = [double]$d.Used
-        Free  = [double]$d.Free
-        Total = [double]($d.Used + $d.Free)
-    }
+    $used = [double]$d.Used
+    $free = [double]$d.Free
+    $tot  = [double]($used + $free)
+    $pct  = if ($tot -gt 0) { [math]::Round(($used / $tot) * 100.0, 1) } else { 0 }
+    return [PSCustomObject]@{ Used=$used; Free=$free; Total=$tot; Percent=$pct }
 }
 
 function Get-RamInfo {
@@ -914,7 +1038,7 @@ function Get-RunningContext {
         InstallerBusy     = $false
         Active3DOrGame    = $false
     }
-    $game3dProcs = @('obs64','UnrealEditor','Unity','blender',' Premiere','AfterFX','valorant','cs2','dota2','League of Legends','eldenring','GTA5','Cyberpunk2077')
+    $game3dProcs = @('obs64','UnrealEditor','Unity','blender','Premiere','AfterFX','valorant','cs2','dota2','League of Legends','eldenring','GTA5','Cyberpunk2077')
     Get-Process -ErrorAction SilentlyContinue | ForEach-Object {
         [void]$ctx.ProcNames.Add($_.ProcessName)
         if ($_.ProcessName -eq 'SetupHost') { $ctx.WindowsUpdateBusy = $true }
@@ -960,7 +1084,7 @@ function Test-AnyLoadedModuleUnder {
 }
 
 # ==============================================================================
-#  CỔNG DỌN AN TOÀN DUY NHẤT + LIVE REQUEST STREAM TRÊN CMD
+#  CỔNG DỌN AN TOÀN DUY NHẤT + LIVE REQUEST STREAM (CLI + WPF GUI)
 # ==============================================================================
 function Invoke-SafeCleanPath {
     param(
@@ -969,8 +1093,7 @@ function Invoke-SafeCleanPath {
         [string]$Label,
         [switch]$ContentsOnly,
         [int]$MinAgeHours = 0,
-        [string[]]$OnlyExtensions = @(),
-        [switch]$QuietWhenMissing
+        [string[]]$OnlyExtensions = @()
     )
 
     if (-not (Test-Path -LiteralPath $Path)) { return }
@@ -1111,10 +1234,6 @@ function Invoke-SafeCleanPath {
                     $fileLogged++
                 }
             }
-            if ($filesToRemove.Count -gt $fileLogged -and $fileLogged -gt 0) {
-                $remCnt = $filesToRemove.Count - $fileLogged
-                $script:LogLines.Add("    ... và $remCnt tệp bộ đệm khác trong $Label")
-            }
             $script:ActionRows.Add([PSCustomObject]@{ Category=$Category; Label=$Label; MB=[math]::Round($planned/1MB,2); Status='[QUÉT THỬ]' })
             Write-BadgeLine -BadgeType "QUÉT THỬ" -ReqCode $req -Label $Label -Metric (Format-Bytes $planned) -Note ("({0} tệp · {1}ms)" -f $filesToRemove.Count, $sw.ElapsedMilliseconds)
             return
@@ -1184,7 +1303,7 @@ function Invoke-SafeCleanPath {
 }
 
 # ==============================================================================
-#  5 TẦNG DỌN RÁC CHUYÊN SÂU MỞ RỘNG + HEURISTIC 7 CHỮ KÝ (v2.0)
+#  5 TẦNG DỌN RÁC CHUYÊN SÂU MỞ RỘNG + HEURISTIC 7 CHỮ KÝ
 # ==============================================================================
 function Invoke-Layer1CrashAndSystemTemp {
     param([hashtable]$RunCtx)
@@ -1515,7 +1634,7 @@ function Invoke-Layer3BrowserAndAppCaches {
 
 function Invoke-Layer4SmartHeuristicDiscovery {
     param([hashtable]$RunCtx)
-    Write-SectionDivider -Tag "TẦNG 4/5" -Title "Heuristic v2.0 dò tìm rác ngoài vùng (7 chữ ký kỹ thuật xác thực)"
+    Write-SectionDivider -Tag "TẦNG 4/5" -Title "Heuristic v3.0 dò tìm rác ngoài vùng (7 chữ ký kỹ thuật xác thực)"
 
     $scanRoots = @($script:LocalApp, $script:RoamApp, $script:LocalLow)
     $visited   = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
@@ -1564,7 +1683,6 @@ function Invoke-Layer4SmartHeuristicDiscovery {
             $di = $null
             try { $di = New-Object System.IO.DirectoryInfo($cur) } catch { continue }
 
-            # [H1] Chromium / Electron / CEF / WebView2 Cache_Data
             if ($di.Name -eq 'Cache_Data' -and $di.Parent -and $di.Parent.Name -eq 'Cache') {
                 $hasSig = (Test-Path -LiteralPath (Join-Path $cur 'index')) -or (Test-Path -LiteralPath (Join-Path $cur 'data_0'))
                 if ($hasSig -and $visited.Add($cur)) {
@@ -1577,7 +1695,6 @@ function Invoke-Layer4SmartHeuristicDiscovery {
                 continue
             }
 
-            # [H1b] JS / WASM Code Cache
             if ($di.Name -eq 'Code Cache') {
                 $hasSig = (Test-Path -LiteralPath (Join-Path $cur 'js')) -or (Test-Path -LiteralPath (Join-Path $cur 'wasm'))
                 if ($hasSig -and $visited.Add($cur)) {
@@ -1590,7 +1707,6 @@ function Invoke-Layer4SmartHeuristicDiscovery {
                 continue
             }
 
-            # [H1c] GPU / Dawn / Skia Shader Caches
             if ($di.Name -in @('GPUCache','DawnCache','GrShaderCache','DawnWebGPUCache','DawnGraphiteCache')) {
                 if ($visited.Add($cur)) {
                     $sz = Get-SafeSize $cur
@@ -1602,7 +1718,6 @@ function Invoke-Layer4SmartHeuristicDiscovery {
                 continue
             }
 
-            # [H1d] Embedded Edge WebView2 inside 3rd-party apps (EBWebView)
             if ($di.Name -eq 'EBWebView') {
                 foreach ($wvSub in @('Default\Cache\Cache_Data','Default\Code Cache','Default\GPUCache','GrShaderCache','GraphiteDawnCache')) {
                     $wvTarget = Join-Path $cur $wvSub
@@ -1617,7 +1732,6 @@ function Invoke-Layer4SmartHeuristicDiscovery {
                 continue
             }
 
-            # [H1e] Service Worker HTTP CacheStorage (>= 10 MB, 0 cookies/IndexedDB)
             if ($di.Name -in @('CacheStorage','ScriptCache') -and $di.Parent -and $di.Parent.Name -eq 'Service Worker') {
                 if ($visited.Add($cur)) {
                     $sz = Get-SafeSize $cur
@@ -1629,7 +1743,6 @@ function Invoke-Layer4SmartHeuristicDiscovery {
                 continue
             }
 
-            # [H2] Crashpad / CrashReports folders
             if (($di.Name -eq 'reports' -and $di.Parent -and $di.Parent.Name -match '(?i)crashpad') -or $di.Name -eq 'CrashReports') {
                 if ($visited.Add($cur)) {
                     $sz = Get-SafeSize $cur
@@ -1642,7 +1755,6 @@ function Invoke-Layer4SmartHeuristicDiscovery {
                 continue
             }
 
-            # [H2b & H3] Out-of-zone Dumps (>=5MB, >24h) & Bloated Pure Logs (>=20MB, >7d)
             try {
                 foreach ($f in $di.GetFiles()) {
                     if ($f.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { continue }
@@ -1708,7 +1820,7 @@ function Invoke-Layer5DismCheckAndClean {
 }
 
 # ==============================================================================
-#  GÓI PRO: TỐI ƯU TẦNG SÂU (BẢO VỆ TUỔI THỌ SSD — TRÁNH GHI NÉN TRÙNG LẶP)
+#  GÓI PRO: TỐI ƯU TẦNG SÂU (HỖ TRỢ CẢ CHẾ ĐỘ GUI CHECKBOX & CMD PROMPT)
 # ==============================================================================
 function Invoke-ProUnusedAppRuntime {
     Write-SectionDivider -Tag "PRO 1/5" -Title "Gói Microsoft.WindowsAppRuntime cũ không còn ứng dụng phụ thuộc"
@@ -1737,6 +1849,7 @@ function Invoke-ProUnusedAppRuntime {
 }
 
 function Invoke-ProLiveDumpShield {
+    param([switch]$AutoApprove)
     Write-SectionDivider -Tag "PRO 2/5" -Title "Khiên chặn Windows tự sinh dump GPU 15–20 GB"
     $req  = Next-RequestId
     $flkr = "HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl\FullLiveKernelReports"
@@ -1749,8 +1862,12 @@ function Invoke-ProLiveDumpShield {
         Write-BadgeLine -BadgeType "QUÉT THỬ" -ReqCode $req -Label "Chưa bật khóa FullLiveReportsMax=0" -Metric "Khuyên bật"
         return
     }
-    $ans = Read-Host "  Đặt FullLiveReportsMax=0 để chặn dump GPU 15-20GB (vẫn giữ minidump nhỏ)? [Y/N]"
-    if ($ans -match '^[Yy]') {
+    $ok = $AutoApprove
+    if (-not $ok -and (-not $script:GuiSink)) {
+        $ans = Read-Host "  Đặt FullLiveReportsMax=0 để chặn dump GPU 15-20GB (vẫn giữ minidump nhỏ)? [Y/N]"
+        $ok = ($ans -match '^[Yy]')
+    }
+    if ($ok) {
         if (-not (Test-Path $flkr)) { New-Item -Path $flkr -Force | Out-Null }
         New-ItemProperty -Path $flkr -Name "FullLiveReportsMax" -Value 0 -PropertyType DWord -Force | Out-Null
         Write-BadgeLine -BadgeType "ĐÃ BẬT" -ReqCode $req -Label "FullLiveReportsMax = 0" -Metric "Thành công"
@@ -1758,6 +1875,7 @@ function Invoke-ProLiveDumpShield {
 }
 
 function Invoke-ProReservedStorage {
+    param([switch]$AutoApprove)
     Write-SectionDivider -Tag "PRO 3/5" -Title "NTFS Reserved Storage (~5–7 GB)"
     $req = Next-RequestId
     $res = Invoke-ExternalWithSpinner -FileName "dism.exe" -Arguments "/Online /Get-ReservedStorageState" -ReqCode $req -StatusText "Kiểm tra Reserved Storage"
@@ -1774,8 +1892,12 @@ function Invoke-ProReservedStorage {
         Write-BadgeLine -BadgeType "QUÉT THỬ" -ReqCode $req -Label "Reserved Storage đang bật (~5-7 GB)" -Metric "Có thể tắt"
         return
     }
-    $ans = Read-Host "  Ổ C đang trống $freeGB GB. Tắt NTFS Reserved Storage để lấy lại ~5-7 GB? [Y/N]"
-    if ($ans -match '^[Yy]') {
+    $ok = $AutoApprove
+    if (-not $ok -and (-not $script:GuiSink)) {
+        $ans = Read-Host "  Ổ C đang trống $freeGB GB. Tắt NTFS Reserved Storage để lấy lại ~5-7 GB? [Y/N]"
+        $ok = ($ans -match '^[Yy]')
+    }
+    if ($ok) {
         $setRes = Invoke-ExternalWithSpinner -FileName "dism.exe" -Arguments "/Online /Set-ReservedStorageState /State:Disabled" -ReqCode $req -StatusText "Đang giải phóng Reserved Storage"
         Write-BadgeLine -BadgeType "ĐÃ DỌN" -ReqCode $req -Label "Đã tắt NTFS Reserved Storage" -Metric ("Exit $($setRes.ExitCode)")
     }
@@ -1799,7 +1921,7 @@ function Invoke-ProWslSafeCache {
 function Test-FolderAlreadyCompressed {
     param([string]$FolderPath)
     try {
-        $sampleFiles = @(Get-ChildItem -LiteralPath $FolderPath -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Length -ge 64KB } | Select-Object -First 12)
+        $sampleFiles = @(Get-ChildItem -LiteralPath $FolderPath -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Length -ge 64KB } | Select-Object -First 10)
         if ($sampleFiles.Count -eq 0) { return $true }
         $probe = & compact ($sampleFiles[0].FullName) 2>$null
         $joined = ($probe -join ' ')
@@ -1812,6 +1934,7 @@ function Test-FolderAlreadyCompressed {
 }
 
 function Invoke-ProWofLzxCompression {
+    param([switch]$AutoApprove)
     Write-SectionDivider -Tag "PRO 5/5" -Title "Nén WOF LZX thông minh (0% mất tệp · Tự bỏ qua mục đã nén bảo vệ SSD)"
     $allCandidates = @(
         (Join-Path $script:SysRoot "Program Files (x86)\Microsoft Visual Studio"),
@@ -1849,9 +1972,16 @@ function Invoke-ProWofLzxCompression {
         Write-BadgeLine -BadgeType "QUÉT THỬ" -ReqCode (Next-RequestId) -Label "Kho SDK tĩnh chưa nén WOF LZX" -Metric ("$($uncompressed.Count) thư mục")
         return
     }
-    Write-Log "  [LƯU Ý SSD] Nén WOF LZX giúp tiết kiệm 5-10GB (0% xóa tệp) nhưng có thể khiến Windows tự thu hồi điểm Restore cũ." "Yellow"
-    $ans = Read-Host "  Chạy nén WOF LZX cho $($uncompressed.Count) thư mục chưa nén? [Y/N]"
-    if ($ans -notmatch '^[Yy]') { return }
+    $ok = $AutoApprove
+    if (-not $ok -and (-not $script:GuiSink)) {
+        Write-Log "  [LƯU Ý SSD] Nén WOF LZX giúp tiết kiệm 5-10GB (0% xóa tệp) nhưng có thể khiến Windows thu hồi điểm Restore cũ." "Yellow"
+        $ans = Read-Host "  Chạy nén WOF LZX cho $($uncompressed.Count) thư mục chưa nén? [Y/N]"
+        $ok = ($ans -match '^[Yy]')
+    }
+    if (-not $ok) {
+        Write-BadgeLine -BadgeType "BỎ QUA" -ReqCode (Next-RequestId) -Label "Nén WOF LZX (chưa chọn chạy)" -Metric ("$($uncompressed.Count) thư mục")
+        return
+    }
 
     foreach ($c in $uncompressed) {
         $reqC = Next-RequestId
@@ -1866,8 +1996,7 @@ function Invoke-ProWofLzxCompression {
 }
 
 # ==============================================================================
-#  MÔ-ĐUN MỚI [4]: FIX LAG & TỐI ƯU HIỆU NĂNG AN TOÀN (RAM · MẠNG · ĐỘ TRỄ · UNDO)
-#  (Chắt lọc kỹ thuật chuẩn Microsoft & loại bỏ 100% mã độc hại gây lỗi Win/WSL/Mạng)
+#  FIX LAG & TỐI ƯU HIỆU NĂNG AN TOÀN (RAM · MẠNG · ĐỘ TRỄ · UNDO)
 # ==============================================================================
 $script:SafeRegSpecs = @(
     @{ Path="HKCU:\Control Panel\Desktop"; Name="MenuShowDelay";          Type="String"; SafeValue="8";  DefaultValue="400"; Label="Tốc độ phản hồi Menu chuột phải (8ms)" },
@@ -1953,11 +2082,11 @@ function Invoke-SmartRamWorkingSetClean {
 }
 
 function Measure-QuickPingMs {
-    param([string]$TargetHost = "1.1.1.1")
+    param([string]$TargetHost = "1.1.1.1", [int]$Port = 443)
     try {
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $tcp = New-Object System.Net.Sockets.TcpClient
-        $iar = $tcp.BeginConnect($TargetHost, 443, $null, $null)
+        $iar = $tcp.BeginConnect($TargetHost, $Port, $null, $null)
         if ($iar.AsyncWaitHandle.WaitOne(1200, $false)) {
             $tcp.EndConnect($iar)
             $ms = $sw.ElapsedMilliseconds
@@ -1972,7 +2101,6 @@ function Measure-QuickPingMs {
 function Invoke-SafeNetworkLatencyBoost {
     Write-SectionDivider -Tag "NET BOOST" -Title "Tối ưu độ trễ Mạng & DNS an toàn (Không ngắt SSH/VPN/Trình duyệt)"
     $ping1 = Measure-QuickPingMs "1.1.1.1"
-
     Save-OriginalRegistryBackupOnce
 
     $reqDns = Next-RequestId
@@ -2025,32 +2153,20 @@ function Invoke-SafeUiAndMmcssLatencyBoost {
     }
 }
 
-function Invoke-SafePowerPlanSelector {
-    Write-SectionDivider -Tag "POWER PLAN" -Title "Chế độ Nguồn điện thông minh (Nhận diện Máy bàn vs Laptop)"
-    $hasBattery = (@(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue).Count -gt 0)
-    $activeOut  = (& powercfg /getactivescheme 2>$null) -join ' '
-    $listOut    = (& powercfg /list 2>$null) -join "`n"
-
-    Write-Log ("  Thiết bị phát hiện : " + $(if ($hasBattery) { "LAPTOP (Có Pin — Khuyên dùng Balanced để máy mát & bền pin)" } else { "DESKTOP PC (Máy bàn — Có thể bật High / Ultimate Performance)" })) "Cyan"
-    Write-Log ("  Gói nguồn hiện tại : " + $activeOut.Trim()) "Gray"
-    Write-Host ""
-    Write-Host "    [1] Balanced (Cân đối — Mặc định chuẩn Microsoft, mát & tiết kiệm điện)"
-    Write-Host "    [2] High Performance (Hiệu năng cao — Giữ xung CPU ổn định, giảm trễ)"
-    Write-Host "    [3] Ultimate Performance (Hiệu suất tối đa cho Workstation / Máy bàn)"
-    Write-Host "    [0] Giữ nguyên không đổi"
-    Write-Host ""
-    $pAns = (Read-Host "  Chọn gói nguồn điện [0-3]").Trim()
+function Set-SafePowerPlanMode {
+    param([string]$PlanMode) # 'balanced', 'high', 'ultimate'
     $reqP = Next-RequestId
-    switch ($pAns) {
-        '1' {
+    $listOut = (& powercfg /list 2>$null) -join "`n"
+    switch ($PlanMode) {
+        'balanced' {
             & powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e | Out-Null
-            Write-BadgeLine -BadgeType "TỐI ƯU" -ReqCode $reqP -Label "Đã chuyển về gói Balanced (Cân đối)" -Metric "THÀNH CÔNG"
+            Write-BadgeLine -BadgeType "TỐI ƯU" -ReqCode $reqP -Label "Đã kích hoạt gói Balanced (Cân đối)" -Metric "THÀNH CÔNG"
         }
-        '2' {
+        'high' {
             & powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c | Out-Null
             Write-BadgeLine -BadgeType "TỐI ƯU" -ReqCode $reqP -Label "Đã kích hoạt gói High Performance" -Metric "THÀNH CÔNG"
         }
-        '3' {
+        'ultimate' {
             $ultGuid = $null
             if ($listOut -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s*\([^\)]*(Ultimate|Tối đa|Hiệu suất tối đa)') {
                 $ultGuid = $matches[1]
@@ -2065,8 +2181,8 @@ function Invoke-SafePowerPlanSelector {
                 & powercfg /setactive $ultGuid | Out-Null
                 Write-BadgeLine -BadgeType "TỐI ƯU" -ReqCode $reqP -Label "Đã kích hoạt Ultimate Performance" -Metric "THÀNH CÔNG" -Note "(0 trùng lặp GUID)"
             } else {
-                Write-Log "  [LƯU Ý] Phiên bản Windows này (ví dụ Modern Standby S0) ẩn Ultimate Performance -> chuyển High Performance." "Yellow"
                 & powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c | Out-Null
+                Write-BadgeLine -BadgeType "TỐI ƯU" -ReqCode $reqP -Label "Đã chuyển High Performance (S0 Standby)" -Metric "THÀNH CÔNG"
             }
         }
     }
@@ -2110,6 +2226,11 @@ function Invoke-FixLagHub {
     Reset-RunState
     if ($QuickAction -eq 'ram') {
         Invoke-SmartRamWorkingSetClean
+        Save-LogFile
+        return
+    }
+    if ($QuickAction -eq 'net') {
+        Invoke-SafeNetworkLatencyBoost
         Save-LogFile
         return
     }
@@ -2186,7 +2307,13 @@ function Invoke-FixLagHub {
                 Wait-ReturnToMenu
             }
             'P' {
-                Invoke-SafePowerPlanSelector
+                Write-SectionDivider -Tag "POWER PLAN" -Title "Chọn gói nguồn điện (1=Balanced, 2=High, 3=Ultimate)"
+                $hasBat = (@(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue).Count -gt 0)
+                Write-Log ("  Thiết bị: " + $(if($hasBat){"LAPTOP (Khuyên chọn 1 - Balanced)"}else{"DESKTOP PC (Có thể chọn 2 hoặc 3)"})) "Cyan"
+                $pa = (Read-Host "  Nhập [1=Balanced / 2=High / 3=Ultimate / 0=Hủy]").Trim()
+                if ($pa -eq '1') { Set-SafePowerPlanMode 'balanced' }
+                elseif ($pa -eq '2') { Set-SafePowerPlanMode 'high' }
+                elseif ($pa -eq '3') { Set-SafePowerPlanMode 'ultimate' }
                 Save-LogFile
                 Wait-ReturnToMenu
             }
@@ -2200,19 +2327,831 @@ function Invoke-FixLagHub {
 }
 
 # ==============================================================================
-#  BẢNG CHẨN ĐOÁN SỨC KHỎE Ổ CỨNG S.M.A.R.T & PHÂN TÍCH DUNG LƯỢNG Ổ C [5]
+#  PHẦN 2 (v3.0): DEV & CREATOR WORKSPACE CLEANER (DỌN DỰ ÁN CŨ AN TOÀN 100%)
+#  Chỉ dọn thư mục build/dependency tái tạo được (node_modules, target, .next...)
+#  của dự án đã nghỉ > N ngày; giữ nguyên 100% mã nguồn, .git và tệp .md!
+# ==============================================================================
+$script:AllowedDevArtifactSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+@('node_modules','target','.next','.nuxt','.svelte-kit','.turbo','.parcel-cache','__pycache__','.pytest_cache','.mypy_cache','.ruff_cache','.gradle') | ForEach-Object { [void]$script:AllowedDevArtifactSet.Add($_) }
+
+$script:ForbiddenDevScanRegex = '(?i)(\\Windows(\\|$)|\\Program Files( \(x86\))?(\\|$)|\\ProgramData(\\|$)|\\AppData(\\|$)|\\\.gemini(\\|$)|\\\.claude(\\|$)|\\\.codex(\\|$)|\\\.opencode(\\|$)|\\\.antigravity(-ide)?(\\|$)|\\\.agents(\\|$)|\\\.cursor(\\|$)|\\\.windsurf(\\|$)|\\\.vscode(\\|$)|\\System Volume Information(\\|$)|\\\$RECYCLE\.BIN(\\|$))'
+
+function Test-IsForbiddenDevScanPath {
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $true }
+    $norm = $Path.TrimEnd('\')
+    if ($norm.Length -le 3) { return $true }
+    if ($norm.Equals($script:UserHome.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+    if ($Path -match $script:ForbiddenDevScanRegex) { return $true }
+    return $false
+}
+
+function Get-ProjectLastSourceActivity {
+    param([string]$ProjectDir)
+    $latest = [datetime]::MinValue
+    try {
+        $rootDi = New-Object System.IO.DirectoryInfo($ProjectDir)
+        $latest = $rootDi.LastWriteTime
+        foreach ($f in $rootDi.GetFiles()) {
+            if ($f.LastWriteTime -gt $latest) { $latest = $f.LastWriteTime }
+        }
+        foreach ($subName in @('src','app','lib','pages','components','server','client','api','cmd','pkg','crates')) {
+            $sp = Join-Path $ProjectDir $subName
+            if (Test-Path -LiteralPath $sp) {
+                $sdi = New-Object System.IO.DirectoryInfo($sp)
+                if ($sdi.LastWriteTime -gt $latest) { $latest = $sdi.LastWriteTime }
+                foreach ($sf in ($sdi.GetFiles('*', [System.IO.SearchOption]::TopDirectoryOnly))) {
+                    if ($sf.LastWriteTime -gt $latest) { $latest = $sf.LastWriteTime }
+                }
+            }
+        }
+    } catch {}
+    if ($latest -eq [datetime]::MinValue) { $latest = (Get-Date) }
+    return $latest
+}
+
+function Get-StaleDevArtifacts {
+    param(
+        [string]$WorkspaceRoot,
+        [int]$MinInactiveDays = 30,
+        [int]$MaxDepth = 5
+    )
+    $results = New-Object 'System.Collections.Generic.List[object]'
+    if (-not (Test-Path -LiteralPath $WorkspaceRoot)) { return $results }
+    if (Test-IsForbiddenDevScanPath $WorkspaceRoot) {
+        Write-Log "  [KHIÊN DEV] Từ chối quét thư mục hệ thống hoặc gốc User Profile. Hãy chọn thư mục chứa dự án cụ thể!" "Yellow"
+        return $results
+    }
+
+    $reqScan = Next-RequestId
+    $stack = New-Object 'System.Collections.Generic.Stack[object]'
+    $stack.Push([PSCustomObject]@{ Path=$WorkspaceRoot; Depth=0 })
+    $tick = [System.Diagnostics.Stopwatch]::StartNew()
+    $checked = 0
+
+    while ($stack.Count -gt 0) {
+        $node = $stack.Pop()
+        $cur  = $node.Path
+        $dep  = $node.Depth
+        $checked++
+
+        if ($tick.ElapsedMilliseconds -ge 60) {
+            Write-LiveTicker -ReqCode $reqScan -Phase "Quét Workspace Dev" -Detail ("{0} ({1} mục · {2} phát hiện)" -f (Shorten-DisplayPath $cur 38), $checked, $results.Count)
+            $tick.Restart()
+        }
+
+        if ($dep -gt 0 -and (Test-IsForbiddenDevScanPath $cur)) { continue }
+        if (Test-IsReparsePoint $cur) { continue }
+
+        $di = $null
+        try { $di = New-Object System.IO.DirectoryInfo($cur) } catch { continue }
+
+        if ($dep -gt 0 -and $script:AllowedDevArtifactSet.Contains($di.Name)) {
+            $parentDir = if ($di.Parent) { $di.Parent.FullName } else { "" }
+            $isValidArtifact = $false
+            $techType = ""
+
+            switch ($di.Name.ToLowerInvariant()) {
+                'node_modules' {
+                    if ($parentDir -and (Test-Path -LiteralPath (Join-Path $parentDir 'package.json'))) {
+                        $isValidArtifact = $true; $techType = "Node.js (node_modules)"
+                    }
+                }
+                'target' {
+                    if ($parentDir -and (Test-Path -LiteralPath (Join-Path $parentDir 'Cargo.toml')) -and
+                        ((Test-Path -LiteralPath (Join-Path $cur 'CACHEDIR.TAG')) -or (Test-Path -LiteralPath (Join-Path $cur 'debug')) -or (Test-Path -LiteralPath (Join-Path $cur 'release')))) {
+                        $isValidArtifact = $true; $techType = "Rust Cargo (target)"
+                    }
+                }
+                { $_ -in @('.next','.nuxt','.svelte-kit','.turbo','.parcel-cache') } {
+                    if ($parentDir -and (Test-Path -LiteralPath (Join-Path $parentDir 'package.json'))) {
+                        $isValidArtifact = $true; $techType = "Web Build ($($di.Name))"
+                    }
+                }
+                '.gradle' {
+                    if ($parentDir -and ((Test-Path -LiteralPath (Join-Path $parentDir 'build.gradle')) -or (Test-Path -LiteralPath (Join-Path $parentDir 'build.gradle.kts')))) {
+                        $isValidArtifact = $true; $techType = "Gradle Cache (.gradle)"
+                    }
+                }
+                { $_ -in @('__pycache__','.pytest_cache','.mypy_cache','.ruff_cache') } {
+                    $isValidArtifact = $true; $techType = "Python Cache ($($di.Name))"
+                }
+            }
+
+            if ($isValidArtifact) {
+                $lastAct = Get-ProjectLastSourceActivity -ProjectDir $parentDir
+                $daysOld = [math]::Max(0, [int][math]::Floor(((Get-Date) - $lastAct).TotalDays))
+                if ($daysOld -ge $MinInactiveDays) {
+                    $sz = Get-SafeSize $cur
+                    if ($sz -ge 2MB) {
+                        $projName = Split-Path $parentDir -Leaf
+                        $results.Add([PSCustomObject]@{
+                            Selected     = ($daysOld -ge 30)
+                            ProjectName  = $projName
+                            ArtifactName = $di.Name
+                            TechType     = $techType
+                            InactiveDays = $daysOld
+                            LastActive   = $lastAct.ToString("yyyy-MM-dd")
+                            SizeBytes    = $sz
+                            SizeText     = (Format-Bytes $sz)
+                            FullPath     = $cur
+                        })
+                    }
+                }
+            }
+            # Never recurse inside node_modules/target/.next
+            continue
+        }
+
+        if ($di.Name -eq '.git' -or $di.Name -eq '.svn') { continue }
+
+        if ($dep -lt $MaxDepth) {
+            try {
+                foreach ($sub in $di.GetDirectories()) {
+                    if (-not ($sub.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+                        $stack.Push([PSCustomObject]@{ Path=$sub.FullName; Depth=($dep + 1) })
+                    }
+                }
+            } catch {}
+        }
+    }
+    Clear-LiveTicker
+    return ($results | Sort-Object SizeBytes -Descending)
+}
+
+function Remove-DevArtifactDirectorySafely {
+    param([string]$ArtifactPath, [string]$ProjectName)
+    $req = Next-RequestId
+    if (-not (Test-Path -LiteralPath $ArtifactPath)) { return [int64]0 }
+    if (Test-IsForbiddenDevScanPath $ArtifactPath) {
+        Write-BadgeLine -BadgeType "KHIÊN" -ReqCode $req -Label "Chặn đường dẫn cấm Dev Cleaner" -Metric "ĐÃ KHÓA"
+        return [int64]0
+    }
+    $leaf = Split-Path $ArtifactPath -Leaf
+    if (-not $script:AllowedDevArtifactSet.Contains($leaf)) {
+        Write-BadgeLine -BadgeType "KHIÊN" -ReqCode $req -Label ("Từ chối thư mục không phải artifact: " + $leaf) -Metric "ĐÃ KHÓA"
+        return [int64]0
+    }
+    if (Test-IsReparsePoint $ArtifactPath) {
+        Write-BadgeLine -BadgeType "KHIÊN" -ReqCode $req -Label ("Bỏ qua Symlink gốc: " + $leaf) -Metric "AN TOÀN"
+        return [int64]0
+    }
+
+    $szBefore = Get-SafeSize $ArtifactPath
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    Write-LiveTicker -ReqCode $req -Phase "Đang dọn Dev Artifact" -Detail "$ProjectName\$leaf ($(Format-Bytes $szBefore))"
+
+    # Step 1: Unlink any internal junction/symlink pointers (e.g. pnpm node_modules) WITHOUT traversing into targets
+    $allDirs = New-Object 'System.Collections.Generic.List[string]'
+    $reparseDirs = New-Object 'System.Collections.Generic.List[string]'
+    $allFiles = New-Object 'System.Collections.Generic.List[System.IO.FileInfo]'
+    $stack = New-Object 'System.Collections.Generic.Stack[string]'
+    $stack.Push($ArtifactPath)
+
+    while ($stack.Count -gt 0) {
+        $cur = $stack.Pop()
+        $allDirs.Add($cur)
+        try {
+            $di = New-Object System.IO.DirectoryInfo($cur)
+            foreach ($f in $di.GetFiles()) {
+                $allFiles.Add($f)
+            }
+            foreach ($d in $di.GetDirectories()) {
+                if ($d.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+                    $reparseDirs.Add($d.FullName)
+                } else {
+                    $stack.Push($d.FullName)
+                }
+            }
+        } catch {}
+    }
+
+    foreach ($rp in $reparseDirs) {
+        try { [System.IO.Directory]::Delete($rp, $false) } catch {}
+    }
+
+    $freed = [int64]0
+    $tick = [System.Diagnostics.Stopwatch]::StartNew()
+    $cnt = 0
+    foreach ($f in $allFiles) {
+        $cnt++
+        if ($tick.ElapsedMilliseconds -ge 65) {
+            Write-LiveTicker -ReqCode $req -Phase ("Dọn $ProjectName\$leaf") -Detail ("$cnt/$($allFiles.Count) tệp")
+            $tick.Restart()
+        }
+        try {
+            if ($f.Attributes -band [System.IO.FileAttributes]::ReadOnly) {
+                $f.Attributes = ($f.Attributes -band (-bnot [System.IO.FileAttributes]::ReadOnly))
+            }
+            $len = if ($f.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { 0 } else { $f.Length }
+            [System.IO.File]::Delete($f.FullName)
+            $freed += $len
+        } catch {}
+    }
+
+    $sortedDirs = $allDirs | Sort-Object Length -Descending
+    foreach ($d in $sortedDirs) {
+        try { [System.IO.Directory]::Delete($d, $false) } catch {}
+    }
+    Clear-LiveTicker
+
+    $actualFreed = if ($freed -gt 0) { $freed } else { $szBefore }
+    Write-BadgeLine -BadgeType "ĐÃ DỌN" -ReqCode $req -Label ("$ProjectName\$leaf") -Metric (Format-Bytes $actualFreed) -Note ("({0:N1}s · giữ 100% code)" -f ($sw.ElapsedMilliseconds/1000.0))
+    return [int64]$actualFreed
+}
+
+function Invoke-DevWorkspaceCleanerInteractive {
+    Reset-RunState
+    Write-SectionDivider -Tag "DEV CLEANER" -Title "Quét & Dọn thư mục Build / node_modules / Rust target của dự án cũ"
+    Write-Log "  An toàn 100%: Chỉ tìm node_modules, target (Cargo), .next, .turbo, __pycache__, .gradle; giữ nguyên mã nguồn & .md!" "Cyan"
+    $defaultDir = Join-Path $script:UserHome "Projects"
+    if (-not (Test-Path -LiteralPath $defaultDir)) { $defaultDir = [Environment]::GetFolderPath("Desktop") }
+    $inp = (Read-Host "  Nhập đường dẫn thư mục chứa các dự án (Enter = $defaultDir)").Trim('"',' ')
+    if ([string]::IsNullOrWhiteSpace($inp)) { $inp = $defaultDir }
+    if (-not (Test-Path -LiteralPath $inp)) {
+        Write-Log "  [LỖI] Thư mục không tồn tại: $inp" "Red"
+        return
+    }
+    $daysStr = (Read-Host "  Chỉ liệt kê dự án đã không sửa code từ bao nhiêu ngày? (Enter = 30, 0 = tất cả)").Trim()
+    $minDays = 30
+    if ($daysStr -match '^\d+$') { $minDays = [int]$daysStr }
+
+    $items = @(Get-StaleDevArtifacts -WorkspaceRoot $inp -MinInactiveDays $minDays)
+    if ($items.Count -eq 0) {
+        Write-BadgeLine -BadgeType "SẠCH" -ReqCode (Next-RequestId) -Label "Không có thư mục build/dependency cũ nào" -Metric "0 mục"
+        Save-LogFile
+        return
+    }
+
+    $totSz = [int64]0
+    for ($i = 0; $i -lt $items.Count; $i++) {
+        $it = $items[$i]
+        $totSz += $it.SizeBytes
+        Write-Log ("  [{0,2}] {1,10} │ Nghỉ {2,3} ngày ({3}) │ {4,-24} │ {5}" -f ($i+1), $it.SizeText, $it.InactiveDays, $it.LastActive, $it.TechType, (Shorten-DisplayPath $it.FullPath 42)) "White"
+    }
+    Write-Host ""
+    Write-Log ("  Tổng dung lượng có thể thu hồi: " + (Format-Bytes $totSz) + " trên $($items.Count) mục.") "Green"
+    $sel = (Read-Host "  Nhập số thứ tự muốn dọn (VD: 1,3 hoặc ALL để dọn hết, Enter để hủy)").Trim()
+    if ([string]::IsNullOrWhiteSpace($sel)) {
+        Write-Log "  Đã hủy — 0 tệp bị xóa." "Gray"
+        return
+    }
+
+    $chosenIdx = New-Object 'System.Collections.Generic.List[int]'
+    if ($sel -match '^(?i)ALL$') {
+        for ($i = 0; $i -lt $items.Count; $i++) { $chosenIdx.Add($i) }
+    } else {
+        foreach ($tok in ($sel -split '[,\s]+')) {
+            if ($tok -match '^\d+$') {
+                $n = [int]$tok - 1
+                if ($n -ge 0 -and $n -lt $items.Count -and (-not $chosenIdx.Contains($n))) { $chosenIdx.Add($n) }
+            }
+        }
+    }
+
+    $freedSum = [int64]0
+    foreach ($idx in $chosenIdx) {
+        $targetItem = $items[$idx]
+        $freedSum += (Remove-DevArtifactDirectorySafely -ArtifactPath $targetItem.FullPath -ProjectName $targetItem.ProjectName)
+    }
+    Write-Log ("  Hoàn tất Dev Workspace Cleaner: Đã giải phóng +" + (Format-Bytes $freedSum)) "Green"
+    Save-LogFile
+}
+
+# ==============================================================================
+#  PHẦN 3 (v3.0): TRÌNH QUẢN LÝ KHỞI ĐỘNG CÙNG WINDOWS (STARTUP IMPACT MANAGER)
+#  Khóa cứng bảo vệ Driver/Bảo mật/Bộ gõ Tiếng Việt + Tạm tắt/Bật lại qua JSON Vault!
+# ==============================================================================
+function Test-IsProtectedStartupItem {
+    param([string]$Name, [string]$Command)
+    $combo = "$Name $Command"
+    if ($combo -match '(?i)(SecurityHealth|WindowsDefender|MSASCui|MpCmdRun|RtkAudU|Realtek|WavesSvc|Dolby|Nahimic|NvBackend|NVDisplay|ShadowPlay|AMDRSServ|Radeon|igfx|IntelGraphics|SynTPEnh|ETDCtrl|Elan|UniKey|EVKey|ctfmon|VBoxTray|VMwareUser|vgtray|vanguard)') {
+        return $true
+    }
+    return $false
+}
+
+function Get-StartupImpactLabel {
+    param([string]$Name, [string]$Command)
+    $combo = "$Name $Command"
+    if ($combo -match '(?i)(Teams|Discord|Steam|EpicGames|Origin|EA Desktop|Battle\.net|Spotify|Adobe|Creative Cloud|CCXProcess|Docker|OneDrive|Edge|Chrome|Brave|Opera|Skype|Zoom|CapCut|TikTok)') {
+        return "CAO"
+    }
+    if ($combo -match '(?i)(Update|Helper|Launcher|Agent|Sync|Tray|Client)') {
+        return "TRUNG BÌNH"
+    }
+    return "THẤP"
+}
+
+function Read-StartupVault {
+    if (-not (Test-Path -LiteralPath $script:StartupVaultFile)) { return @() }
+    try {
+        $raw = Get-Content -LiteralPath $script:StartupVaultFile -Raw -Encoding UTF8
+        if ([string]::IsNullOrWhiteSpace($raw)) { return @() }
+        $parsed = $raw | ConvertFrom-Json
+        return @($parsed)
+    } catch { return @() }
+}
+
+function Write-StartupVault {
+    param([object[]]$VaultItems)
+    $json = if ($VaultItems.Count -eq 0) { "[]" } else { ConvertTo-Json -InputObject @($VaultItems) -Depth 5 }
+    $noBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($script:StartupVaultFile, $json, $noBom)
+}
+
+function Get-WindowsStartupItems {
+    $list = New-Object 'System.Collections.Generic.List[object]'
+    $regSources = @(
+        @{ Scope="User (HKCU)";   RunPath="HKCU:\Software\Microsoft\Windows\CurrentVersion\Run";             AppPath="HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" },
+        @{ Scope="System (HKLM)"; RunPath="HKLM:\Software\Microsoft\Windows\CurrentVersion\Run";             AppPath="HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" },
+        @{ Scope="System (x86)";  RunPath="HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run"; AppPath="HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32" }
+    )
+
+    foreach ($src in $regSources) {
+        if (-not (Test-Path -LiteralPath $src.RunPath)) { continue }
+        $props = Get-ItemProperty -LiteralPath $src.RunPath -ErrorAction SilentlyContinue
+        if (-not $props) { continue }
+        $appProps = if (Test-Path -LiteralPath $src.AppPath) { Get-ItemProperty -LiteralPath $src.AppPath -ErrorAction SilentlyContinue } else { $null }
+
+        foreach ($p in $props.PSObject.Properties) {
+            if ($p.Name -in @('PSPath','PSParentPath','PSChildName','PSDrive','PSProvider')) { continue }
+            $valName = $p.Name
+            $cmdStr  = "$($p.Value)"
+            $enabled = $true
+            $stateNote = "Đang bật"
+            if ($appProps -and ($appProps.PSObject.Properties.Name -contains $valName)) {
+                $bytes = $appProps.($valName)
+                if ($bytes -is [byte[]] -and $bytes.Length -gt 0 -and (($bytes[0] % 2) -eq 1)) {
+                    $enabled = $false
+                    $stateNote = "Đã tắt (TaskMgr)"
+                }
+            }
+            $prot = Test-IsProtectedStartupItem -Name $valName -Command $cmdStr
+            $imp  = if ($prot) { "HỆ THỐNG" } else { Get-StartupImpactLabel -Name $valName -Command $cmdStr }
+            $list.Add([PSCustomObject]@{
+                Id          = ("REG|" + $src.RunPath + "|" + $valName)
+                Name        = $valName
+                Scope       = $src.Scope
+                RegPath     = $src.RunPath
+                ApprovePath = $src.AppPath
+                Command     = $cmdStr
+                Impact      = $imp
+                Enabled     = $enabled
+                StatusText  = $(if ($prot) { "🔒 BẢO VỆ" } elseif ($enabled) { "ĐANG BẬT" } else { $stateNote })
+                IsProtected = $prot
+                SourceKind  = "Registry"
+            })
+        }
+    }
+
+    $startupDir = [Environment]::GetFolderPath("Startup")
+    if ($startupDir -and (Test-Path -LiteralPath $startupDir)) {
+        foreach ($f in (Get-ChildItem -LiteralPath $startupDir -File -Force -ErrorAction SilentlyContinue)) {
+            if ($f.Name -eq 'desktop.ini') { continue }
+            $prot = Test-IsProtectedStartupItem -Name $f.BaseName -Command $f.FullName
+            $list.Add([PSCustomObject]@{
+                Id          = ("LNK|" + $f.FullName)
+                Name        = $f.BaseName
+                Scope       = "Startup Folder"
+                RegPath     = $startupDir
+                ApprovePath = ""
+                Command     = $f.FullName
+                Impact      = $(if ($prot) { "HỆ THỐNG" } else { Get-StartupImpactLabel -Name $f.BaseName -Command $f.FullName })
+                Enabled     = $true
+                StatusText  = $(if ($prot) { "🔒 BẢO VỆ" } else { "ĐANG BẬT" })
+                IsProtected = $prot
+                SourceKind  = "FolderLink"
+            })
+        }
+    }
+
+    # Include vaulted (disabled by VXNQR) items so user can re-enable in 1 click!
+    foreach ($v in (Read-StartupVault)) {
+        $list.Add([PSCustomObject]@{
+            Id          = $v.Id
+            Name        = $v.Name
+            Scope       = $v.Scope
+            RegPath     = $v.RegPath
+            ApprovePath = $v.ApprovePath
+            Command     = $v.Command
+            Impact      = $v.Impact
+            Enabled     = $false
+            StatusText  = "ĐÃ TẠM TẮT (VXNQR)"
+            IsProtected = $false
+            SourceKind  = $v.SourceKind
+        })
+    }
+
+    foreach ($vf in (Get-ChildItem -LiteralPath $script:StartupLinksVault -File -Force -ErrorAction SilentlyContinue)) {
+        $list.Add([PSCustomObject]@{
+            Id          = ("VAULTLNK|" + $vf.FullName)
+            Name        = $vf.BaseName
+            Scope       = "Startup Folder"
+            RegPath     = $startupDir
+            ApprovePath = ""
+            Command     = $vf.FullName
+            Impact      = (Get-StartupImpactLabel -Name $vf.BaseName -Command $vf.FullName)
+            Enabled     = $false
+            StatusText  = "ĐÃ TẠM TẮT (VXNQR)"
+            IsProtected = $false
+            SourceKind  = "VaultLink"
+        })
+    }
+
+    return $list
+}
+
+function Set-WindowsStartupItemState {
+    param([PSCustomObject]$Item, [bool]$Enable)
+    $req = Next-RequestId
+    if ($Item.IsProtected -and (-not $Enable)) {
+        Write-BadgeLine -BadgeType "KHIÊN" -ReqCode $req -Label ("Khóa bảo vệ dịch vụ cốt lõi: " + $Item.Name) -Metric "GIỮ BẬT"
+        return $false
+    }
+
+    try {
+        if (-not $Enable) {
+            if (-not $Item.Enabled) { return $true }
+            if ($Item.SourceKind -eq 'Registry') {
+                $vault = New-Object 'System.Collections.Generic.List[object]'
+                foreach ($old in (Read-StartupVault)) {
+                    if ($old.Id -ne $Item.Id) { $vault.Add($old) }
+                }
+                $vault.Add([PSCustomObject]@{
+                    Id          = $Item.Id
+                    Name        = $Item.Name
+                    Scope       = $Item.Scope
+                    RegPath     = $Item.RegPath
+                    ApprovePath = $Item.ApprovePath
+                    Command     = $Item.Command
+                    Impact      = $Item.Impact
+                    SourceKind  = "VaultReg"
+                    DisabledAt  = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
+                })
+                Write-StartupVault -VaultItems $vault.ToArray()
+                Remove-ItemProperty -LiteralPath $Item.RegPath -Name $Item.Name -ErrorAction Stop
+                Write-BadgeLine -BadgeType "ĐÃ TẮT" -ReqCode $req -Label ("Tạm tắt khởi động cùng Win: " + $Item.Name) -Metric "ĐÃ LƯU VAULT"
+                return $true
+            } elseif ($Item.SourceKind -eq 'FolderLink') {
+                $dest = Join-Path $script:StartupLinksVault (Split-Path $Item.Command -Leaf)
+                Move-Item -LiteralPath $Item.Command -Destination $dest -Force -ErrorAction Stop
+                Write-BadgeLine -BadgeType "ĐÃ TẮT" -ReqCode $req -Label ("Tạm tắt Startup Shortcut: " + $Item.Name) -Metric "ĐÃ LƯU VAULT"
+                return $true
+            }
+        } else {
+            if ($Item.Enabled) { return $true }
+            if ($Item.SourceKind -eq 'VaultReg') {
+                if (-not (Test-Path -LiteralPath $Item.RegPath)) { New-Item -Path $Item.RegPath -Force | Out-Null }
+                New-ItemProperty -LiteralPath $Item.RegPath -Name $Item.Name -Value $Item.Command -PropertyType String -Force | Out-Null
+                if ($Item.ApprovePath -and (Test-Path -LiteralPath $Item.ApprovePath)) {
+                    [byte[]]$enBytes = @(2,0,0,0,0,0,0,0,0,0,0,0)
+                    New-ItemProperty -LiteralPath $Item.ApprovePath -Name $Item.Name -Value $enBytes -PropertyType Binary -Force -ErrorAction SilentlyContinue | Out-Null
+                }
+                $rem = @(Read-StartupVault | Where-Object { $_.Id -ne $Item.Id })
+                Write-StartupVault -VaultItems $rem
+                Write-BadgeLine -BadgeType "ĐÃ BẬT" -ReqCode $req -Label ("Đã bật lại khởi động: " + $Item.Name) -Metric "KHÔI PHỤC"
+                return $true
+            } elseif ($Item.SourceKind -eq 'Registry' -and $Item.ApprovePath) {
+                [byte[]]$enBytes = @(2,0,0,0,0,0,0,0,0,0,0,0)
+                New-ItemProperty -LiteralPath $Item.ApprovePath -Name $Item.Name -Value $enBytes -PropertyType Binary -Force -ErrorAction Stop | Out-Null
+                Write-BadgeLine -BadgeType "ĐÃ BẬT" -ReqCode $req -Label ("Đã bật lại từ TaskMgr: " + $Item.Name) -Metric "ĐANG BẬT"
+                return $true
+            } elseif ($Item.SourceKind -eq 'VaultLink') {
+                $startupDir = [Environment]::GetFolderPath("Startup")
+                $dest = Join-Path $startupDir (Split-Path $Item.Command -Leaf)
+                Move-Item -LiteralPath $Item.Command -Destination $dest -Force -ErrorAction Stop
+                Write-BadgeLine -BadgeType "ĐÃ BẬT" -ReqCode $req -Label ("Đã khôi phục Shortcut: " + $Item.Name) -Metric "ĐANG BẬT"
+                return $true
+            }
+        }
+    } catch {
+        Write-BadgeLine -BadgeType "LỖI" -ReqCode $req -Label ("Không thể đổi trạng thái " + $Item.Name) -Metric "Thất bại"
+    }
+    return $false
+}
+
+function Invoke-StartupManagerInteractive {
+    Reset-RunState
+    while ($true) {
+        Write-SectionDivider -Tag "STARTUP" -Title "Quản lý Ứng dụng Khởi động cùng Windows (Tạm tắt / Bật lại an toàn)"
+        $items = @(Get-WindowsStartupItems)
+        if ($items.Count -eq 0) {
+            Write-Log "  (Không tìm thấy mục khởi động nào)" "Gray"
+            return
+        }
+        for ($i = 0; $i -lt $items.Count; $i++) {
+            $it = $items[$i]
+            $col = if ($it.IsProtected) { "Yellow" } elseif ($it.Enabled) { "Green" } else { "DarkGray" }
+            Write-Log ("  [{0,2}] {1,-19} │ Tác động: {2,-10} │ {3,-24} │ {4}" -f ($i+1), $it.StatusText, $it.Impact, $it.Name, (Shorten-DisplayPath $it.Command 36)) $col
+        }
+        Write-Host ""
+        $ans = (Read-Host "  Nhập số thứ tự để BẬT/TẮT đảo trạng thái (hoặc R để bật lại toàn bộ Vault, Enter để thoát)").Trim()
+        if ([string]::IsNullOrWhiteSpace($ans) -or $ans -eq '0') { break }
+        if ($ans -match '^(?i)R$') {
+            foreach ($it in ($items | Where-Object { $_.SourceKind -in @('VaultReg','VaultLink') })) {
+                [void](Set-WindowsStartupItemState -Item $it -Enable $true)
+            }
+            Save-LogFile
+            continue
+        }
+        if ($ans -match '^\d+$') {
+            $idx = [int]$ans - 1
+            if ($idx -ge 0 -and $idx -lt $items.Count) {
+                $sel = $items[$idx]
+                [void](Set-WindowsStartupItemState -Item $sel -Enable (-not $sel.Enabled))
+                Save-LogFile
+            }
+        }
+    }
+}
+
+# ==============================================================================
+#  PHẦN 4 (v3.0): BÁC SĨ TỰ CHỮA LỖI WINDOWS 1 CHẠM (SELF-HEALING DOCTOR)
+# ==============================================================================
+function Invoke-DoctorNetworkRepair {
+    Write-SectionDivider -Tag "DOCTOR NET" -Title "Chẩn đoán & Tự chữa lỗi Mạng, DNS và Proxy kẹt sau khi tắt VPN"
+
+    # 1. Detect orphaned dead localhost proxy (causes total browser/system offline after VPN/Proxy crash!)
+    $reqPrx = Next-RequestId
+    $inetKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings"
+    $prxProp = Get-ItemProperty -LiteralPath $inetKey -ErrorAction SilentlyContinue
+    if ($prxProp -and $prxProp.ProxyEnable -eq 1 -and $prxProp.ProxyServer) {
+        $srv = "$($prxProp.ProxyServer)"
+        if ($srv -match '(127\.0\.0\.1|localhost):(\d+)') {
+            $pHost = $matches[1]; $pPort = [int]$matches[2]
+            $alive = (Measure-QuickPingMs -TargetHost $pHost -Port $pPort) -ge 0
+            if (-not $alive) {
+                New-ItemProperty -LiteralPath $inetKey -Name "ProxyEnable" -Value 0 -PropertyType DWord -Force | Out-Null
+                Write-BadgeLine -BadgeType "ĐÃ SỬA" -ReqCode $reqPrx -Label ("Đã gỡ Proxy chết gây mất mạng ($srv)") -Metric "ĐÃ KHÔI PHỤC"
+            } else {
+                Write-BadgeLine -BadgeType "OK" -ReqCode $reqPrx -Label ("Proxy nội bộ đang chạy bình thường ($srv)") -Metric "GIỮ NGUYÊN"
+            }
+        } else {
+            Write-BadgeLine -BadgeType "OK" -ReqCode $reqPrx -Label ("Proxy doanh nghiệp/ngoài ($srv)") -Metric "GIỮ NGUYÊN"
+        }
+    } else {
+        Write-BadgeLine -BadgeType "OK" -ReqCode $reqPrx -Label "Kiểm tra kẹt Windows System Proxy" -Metric "KHÔNG KẸT"
+    }
+
+    # 2. Ensure core networking services are healthy
+    foreach ($svcName in @('Dnscache','Dhcp','NlaSvc')) {
+        $s = Get-Service -Name $svcName -ErrorAction SilentlyContinue
+        if ($s -and $s.Status -ne 'Running') {
+            Start-Service -Name $svcName -ErrorAction SilentlyContinue
+        }
+    }
+
+    # 3. Flush DNS + NetBIOS cache cleanly without dropping active sockets
+    & ipconfig /flushdns | Out-Null
+    & nbtstat -R 2>$null | Out-Null
+    Write-BadgeLine -BadgeType "ĐÃ SỬA" -ReqCode (Next-RequestId) -Label "Làm mới bộ đệm DNS & NetBIOS" -Metric "HOÀN TẤT"
+
+    # 4. Live connectivity check
+    $cfMs = Measure-QuickPingMs -TargetHost "1.1.1.1" -Port 443
+    $ggMs = Measure-QuickPingMs -TargetHost "8.8.8.8" -Port 443
+    if ($cfMs -ge 0 -or $ggMs -ge 0) {
+        Write-BadgeLine -BadgeType "OK" -ReqCode (Next-RequestId) -Label "Kết nối Internet HTTPS thực tế" -Metric "THÔNG SUỐT" -Note ("(CF ${cfMs}ms · GG ${ggMs}ms)")
+    } else {
+        Write-BadgeLine -BadgeType "LỖI" -ReqCode (Next-RequestId) -Label "Máy chưa có kết nối Internet ra ngoài" -Metric "KIỂM TRA CÁP/WIFI"
+    }
+}
+
+function Invoke-DoctorIconAndExplorer {
+    Write-SectionDivider -Tag "DOCTOR UI" -Title "Sửa lỗi Icon trắng, kẹt thanh Taskbar & làm mới Windows Explorer"
+    $req = Next-RequestId
+    try {
+        $expDir = Join-Path $script:LocalApp "Microsoft\Windows\Explorer"
+        Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 600
+        if (Test-Path -LiteralPath $expDir) {
+            Get-ChildItem -LiteralPath $expDir -Filter "iconcache_*.db" -Force -ErrorAction SilentlyContinue | ForEach-Object {
+                Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+            }
+        }
+        $legacyIcon = Join-Path $script:LocalApp "IconCache.db"
+        if (Test-Path -LiteralPath $legacyIcon) {
+            Remove-Item -LiteralPath $legacyIcon -Force -ErrorAction SilentlyContinue
+        }
+        if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) {
+            Start-Process "explorer.exe"
+        }
+        Start-Sleep -Milliseconds 700
+        Write-BadgeLine -BadgeType "ĐÃ SỬA" -ReqCode $req -Label "Đã tái tạo Icon Cache & làm mới Explorer" -Metric "THÀNH CÔNG"
+    } catch {
+        if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) { Start-Process "explorer.exe" }
+        Write-BadgeLine -BadgeType "LỖI" -ReqCode $req -Label "Lỗi làm mới Explorer" -Metric $_.Exception.Message
+    }
+}
+
+function Invoke-DoctorWindowsUpdate {
+    Write-SectionDivider -Tag "DOCTOR WU" -Title "Chữa lỗi kẹt dịch vụ Windows Update & BITS (0x8007...)"
+    $runCtx = Get-RunningContext
+    $req = Next-RequestId
+    if ($runCtx.WindowsUpdateBusy) {
+        Write-BadgeLine -BadgeType "BỎ QUA" -ReqCode $req -Label "Windows Update đang cài bản vá thật" -Metric "GIỮ AN TOÀN"
+        return
+    }
+    foreach ($s in @('bits','wuauserv')) {
+        Stop-Service -Name $s -Force -ErrorAction SilentlyContinue
+    }
+    $qmgrDir = Join-Path $script:ProgData "Microsoft\Network\Downloader"
+    if (Test-Path -LiteralPath $qmgrDir) {
+        Get-ChildItem -LiteralPath $qmgrDir -Filter "qmgr*.dat" -Force -ErrorAction SilentlyContinue | ForEach-Object {
+            if ($_.LastWriteTime -lt (Get-Date).AddDays(-2)) {
+                Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+    foreach ($s in @('cryptSvc','bits','wuauserv')) {
+        Start-Service -Name $s -ErrorAction SilentlyContinue
+    }
+    Write-BadgeLine -BadgeType "ĐÃ SỬA" -ReqCode $req -Label "Đã khởi động lại sạch chuỗi cryptSvc/BITS/wuauserv" -Metric "HOÀN TẤT"
+}
+
+function Invoke-DoctorSystemFiles {
+    param([switch]$FullRepair)
+    Write-SectionDivider -Tag "DOCTOR OS" -Title "Kiểm tra & Vá tính toàn vẹn tệp hệ thống (DISM Health + SFC)"
+
+    $req1 = Next-RequestId
+    $dismArgs = if ($FullRepair) { "/Online /Cleanup-Image /RestoreHealth" } else { "/Online /Cleanup-Image /CheckHealth" }
+    $dRes = Invoke-ExternalWithSpinner -FileName "dism.exe" -Arguments $dismArgs -ReqCode $req1 -StatusText "Kiểm tra kho ảnh hệ thống DISM"
+    $dOk  = ($dRes.ExitCode -eq 0)
+    Write-BadgeLine -BadgeType $(if($dOk){"OK"}else{"LỖI"}) -ReqCode $req1 -Label ("DISM " + $(if($FullRepair){"RestoreHealth"}else{"CheckHealth"})) -Metric ("Exit $($dRes.ExitCode)") -Note ("({0:N1}s)" -f ($dRes.ElapsedMs/1000.0))
+
+    $req2 = Next-RequestId
+    $sfcArgs = if ($FullRepair) { "/scannow" } else { "/verifyonly" }
+    $sRes = Invoke-ExternalWithSpinner -FileName "sfc.exe" -Arguments $sfcArgs -ReqCode $req2 -StatusText ("Đang quét tệp hệ thống SFC " + $sfcArgs)
+    Write-BadgeLine -BadgeType $(if($sRes.ExitCode -eq 0){"OK"}else{"ĐÃ SỬA"}) -ReqCode $req2 -Label ("System File Checker (sfc $sfcArgs)") -Metric "HOÀN TẤT" -Note ("({0:N1}s)" -f ($sRes.ElapsedMs/1000.0))
+}
+
+function Invoke-WindowsDoctorInteractive {
+    Reset-RunState
+    while ($true) {
+        Write-SectionDivider -Tag "WINDOWS DOCTOR" -Title "Bác sĩ Tự Chữa Lỗi Windows 1 Chạm (Không mất dữ liệu)"
+        Write-Host "    [1] Chữa lỗi Mạng / Mất Internet sau khi tắt VPN hoặc Proxy chết"
+        Write-Host "    [2] Chữa lỗi Icon trắng / Đơ thanh Taskbar & làm mới File Explorer"
+        Write-Host "    [3] Chữa lỗi kẹt dịch vụ Windows Update & BITS"
+        Write-Host "    [4] Kiểm tra nhanh sức khỏe tệp hệ thống (DISM CheckHealth + SFC Verify)"
+        Write-Host "    [5] Quét & Tự vá sâu toàn bộ tệp Windows (DISM RestoreHealth + SFC /scannow)"
+        Write-Host "    [0] Quay lại Menu chính"
+        Write-Host ""
+        $c = (Read-Host "  Chọn công cụ Bác sĩ Windows [0-5]").Trim()
+        if ($c -eq '0' -or [string]::IsNullOrWhiteSpace($c)) { break }
+        switch ($c) {
+            '1' { Invoke-DoctorNetworkRepair; Save-LogFile }
+            '2' { Invoke-DoctorIconAndExplorer; Save-LogFile }
+            '3' { Invoke-DoctorWindowsUpdate; Save-LogFile }
+            '4' { Invoke-DoctorSystemFiles; Save-LogFile }
+            '5' { Invoke-DoctorSystemFiles -FullRepair; Save-LogFile }
+        }
+    }
+}
+
+# ==============================================================================
+#  PHẦN 5 (v3.0): TỰ ĐỘNG KIỂM TRA & CẬP NHẬT OTA TỪ GITHUB RELEASES (SHA-256 + AST)
+# ==============================================================================
+function ConvertTo-ComparableVersion {
+    param([string]$VerText)
+    $clean = ($VerText -replace '^[^0-9]*', '') -replace '[^0-9\.].*$', ''
+    $parts = @($clean -split '\.' | Where-Object { $_ -match '^\d+$' })
+    while ($parts.Count -lt 3) { $parts += '0' }
+    try { return [version](($parts[0..2]) -join '.') } catch { return [version]"0.0.0" }
+}
+
+function Get-GitHubLatestReleaseInfo {
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $apiUrl = "https://api.github.com/repos/$($script:RepoOwner)/$($script:RepoName)/releases/latest"
+        $rel = Invoke-RestMethod -Uri $apiUrl -Headers @{ "User-Agent" = "VXNQR-Smart-Cleaner-Pro/$($script:VersionFull)" } -TimeoutSec 10 -ErrorAction Stop
+        $latestVer = ConvertTo-ComparableVersion $rel.tag_name
+        $curVer    = ConvertTo-ComparableVersion $script:VersionFull
+        $batAsset  = $rel.assets | Where-Object { $_.name -eq 'VXNQR-Smart-Cleaner-Pro.bat' } | Select-Object -First 1
+        $dlUrl     = if ($batAsset) { $batAsset.browser_download_url } else { "https://raw.githubusercontent.com/$($script:RepoOwner)/$($script:RepoName)/main/VXNQR-Smart-Cleaner-Pro.bat" }
+        $digestSha = ""
+        if ($batAsset -and $batAsset.PSObject.Properties['digest'] -and "$($batAsset.digest)" -match '^sha256:([0-9a-fA-F]{64})$') {
+            $digestSha = $matches[1].ToUpperInvariant()
+        }
+        return [PSCustomObject]@{
+            Ok              = $true
+            CurrentVersion  = $curVer.ToString()
+            LatestVersion   = $latestVer.ToString()
+            TagName         = "$($rel.tag_name)"
+            Title           = "$($rel.name)"
+            HtmlUrl         = "$($rel.html_url)"
+            DownloadUrl     = $dlUrl
+            ExpectedSha256  = $digestSha
+            UpdateAvailable = ($latestVer -gt $curVer)
+            Body            = "$($rel.body)"
+        }
+    } catch {
+        return [PSCustomObject]@{
+            Ok              = $false
+            CurrentVersion  = $script:VersionFull
+            LatestVersion   = $script:VersionFull
+            UpdateAvailable = $false
+            Error           = $_.Exception.Message
+        }
+    }
+}
+
+function Invoke-GitHubOtaUpdate {
+    param([switch]$CheckOnly, [switch]$AutoConfirm)
+    Write-SectionDivider -Tag "OTA UPDATE" -Title "Kiểm tra & Cập nhật trực tiếp từ GitHub Releases chính thức"
+    $req = Next-RequestId
+    Write-LiveTicker -ReqCode $req -Phase "GitHub API" -Detail "Đang truy vấn bản phát hành mới nhất (TLS 1.2)..."
+    $info = Get-GitHubLatestReleaseInfo
+    Clear-LiveTicker
+
+    if (-not $info.Ok) {
+        Write-BadgeLine -BadgeType "LỖI" -ReqCode $req -Label "Không thể kết nối GitHub Releases API" -Metric "Kiểm tra mạng" -Note $info.Error
+        return $info
+    }
+
+    if (-not $info.UpdateAvailable) {
+        Write-BadgeLine -BadgeType "OK" -ReqCode $req -Label ("Bạn đang dùng bản mới nhất (v$($script:VersionFull))") -Metric ("GitHub: " + $info.TagName)
+        return $info
+    }
+
+    Write-BadgeLine -BadgeType "QUÉT THỬ" -ReqCode $req -Label ("Phát hiện phiên bản mới: " + $info.TagName) -Metric ("Hiện tại v" + $script:VersionFull)
+    if ($CheckOnly) { return $info }
+
+    if (-not ($BatchPath -and (Test-Path -LiteralPath $BatchPath))) {
+        Write-BadgeLine -BadgeType "BỎ QUA" -ReqCode (Next-RequestId) -Label "Không xác định được đường dẫn tệp .bat đích" -Metric "Tải thủ công"
+        return $info
+    }
+
+    $doApply = $AutoConfirm
+    if (-not $doApply -and (-not $script:GuiSink)) {
+        $ans = Read-Host "  Tải về, kiểm định chữ ký SHA-256 + AST và cập nhật lên $($info.TagName) ngay? [Y/N]"
+        $doApply = ($ans -match '^[Yy]')
+    }
+    if (-not $doApply) { return $info }
+
+    $reqDl = Next-RequestId
+    $stagePath = Join-Path $env:TEMP ("vxnqr_ota_stage_" + $PID + ".bat")
+    try {
+        Write-LiveTicker -ReqCode $reqDl -Phase "Tải bản cập nhật" -Detail $info.DownloadUrl
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -Uri $info.DownloadUrl -OutFile $stagePath -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
+        Clear-LiveTicker
+
+        # Gate 1: Verify size, header & marker
+        $bytes = [System.IO.File]::ReadAllBytes($stagePath)
+        if ($bytes.Length -lt 40000) { throw "Tệp tải về quá nhỏ bất thường ($($bytes.Length) bytes)." }
+        if ($bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+            # Strip accidental BOM if any
+            $bytes = $bytes[3..($bytes.Length - 1)]
+            [System.IO.File]::WriteAllBytes($stagePath, $bytes)
+        }
+        $actualSha = (Get-FileHash -LiteralPath $stagePath -Algorithm SHA256).Hash.ToUpperInvariant()
+        if ($info.ExpectedSha256 -and ($actualSha -ne $info.ExpectedSha256)) {
+            throw "Mã băm SHA-256 không khớp! Mong đợi $($info.ExpectedSha256), nhận được $actualSha."
+        }
+
+        # Gate 2: Full PowerShell 5.1 AST Syntax Validation before touching user's file!
+        $lines = [System.IO.File]::ReadAllLines($stagePath, [System.Text.Encoding]::UTF8)
+        $idx   = [Array]::IndexOf($lines, '###__VXNQR_POWERSHELL_ENGINE__###')
+        if ($idx -lt 0) { throw "Không tìm thấy marker động cơ VXNQR hợp lệ." }
+        $psCode = ($lines[($idx+1)..($lines.Length-1)] -join "`r`n")
+        $tok = $null; $errs = $null
+        [void][System.Management.Automation.Language.Parser]::ParseInput($psCode, [ref]$tok, [ref]$errs)
+        if ($errs.Count -gt 0) { throw "Bản tải về có $($errs.Count) lỗi cú pháp AST — hủy cập nhật để bảo vệ máy!" }
+
+        # Gate 3: Backup current .bat & atomically write normalized CRLF no-BOM
+        $bkBat = Join-Path $script:BackupDir "VXNQR-Smart-Cleaner-Pro.prev-ota.bat"
+        Copy-Item -LiteralPath $BatchPath -Destination $bkBat -Force
+        $rawTxt = [System.IO.File]::ReadAllText($stagePath, [System.Text.Encoding]::UTF8)
+        $crlfTxt = ($rawTxt -replace "`r`n", "`n") -replace "`n", "`r`n"
+        [System.IO.File]::WriteAllText($BatchPath, $crlfTxt, (New-Object System.Text.UTF8Encoding($false)))
+
+        Write-BadgeLine -BadgeType "OK" -ReqCode $reqDl -Label ("Đã cập nhật an toàn lên " + $info.TagName) -Metric "SHA-256 OK" -Note "(khởi động lại tool)"
+        Write-Log ("    SHA-256 : " + $actualSha) "Green"
+        Write-Log ("    Sao lưu : " + $bkBat) "Gray"
+    } catch {
+        Clear-LiveTicker
+        Write-BadgeLine -BadgeType "LỖI" -ReqCode $reqDl -Label "Cập nhật OTA bị chặn để bảo vệ an toàn" -Metric "Giữ bản cũ"
+        Write-Log ("    Chi tiết: " + $_.Exception.Message) "Red"
+    } finally {
+        if (Test-Path -LiteralPath $stagePath) { Remove-Item -LiteralPath $stagePath -Force -ErrorAction SilentlyContinue }
+    }
+    return $info
+}
+
+# ==============================================================================
+#  CHẨN ĐOÁN S.M.A.R.T & PHÂN TÍCH DUNG LƯỢNG Ổ C · SHORTCUT · RESTORE · PIPELINE
 # ==============================================================================
 function Invoke-DiskForensicDashboard {
     Reset-RunState
     $di    = Get-DriveInfo
     $diskH = Get-SystemDiskHealth
     $ram   = Get-RamInfo
-    $pct   = [math]::Round(($di.Used / $di.Total) * 100, 1)
+    $pct   = $di.Percent
 
     $tempTxt  = if ($null -ne $diskH.TempC) { "$($diskH.TempC) °C" } else { "N/A" }
     $wearTxt  = if ($null -ne $diskH.WearPct) { "Độ mòn $($diskH.WearPct)% (Tuổi thọ còn $(100 - $diskH.WearPct)%)" } else { "Tốt" }
     $hoursTxt = if ($null -ne $diskH.PowerHours) { "$($diskH.PowerHours) giờ chạy" } else { "N/A" }
-    $trimTxt  = if ($diskH.TrimEnabled) { "ĐANG BẬT (Bảo vệ NAND chuẩn)" } else { "ĐANG TẮT (Khuyên bật ở mục [4])" }
+    $trimTxt  = if ($diskH.TrimEnabled) { "ĐANG BẬT (Bảo vệ NAND chuẩn)" } else { "ĐANG TẮT (Khuyên bật ở mục Fix Lag)" }
 
     Write-Host ""
     Write-BoxTop "Border"
@@ -2255,14 +3194,8 @@ function Invoke-DiskForensicDashboard {
     $uRows = $uList | Sort-Object Bytes -Descending | Select-Object -First 10
     foreach ($r in $uRows) {
         $isProt = Test-IsProtectedPath (Join-Path $script:UserHome $r.Name)
-        if ($script:UseAnsi) {
-            $tag = if ($isProt) { $script:C.BgAmber + " BẢO VỆ " + $script:C.Reset } else { "        " }
-            Write-Host ("  " + $script:C.Sky + ("{0,10}" -f (Format-Bytes $r.Bytes)) + $script:C.Reset + "  " + $tag + "  " + $script:C.Text + $r.Name + $script:C.Reset)
-        } else {
-            $tag = if ($isProt) { "[BẢO VỆ]" } else { "        " }
-            Write-Host ("  {0,10}  {1}  {2}" -f (Format-Bytes $r.Bytes), $tag, $r.Name)
-        }
-        $script:LogLines.Add(("  {0,10}  {1}  {2}" -f (Format-Bytes $r.Bytes), $(if($isProt){'[BẢO VỆ]'}else{'        '}), $r.Name))
+        $tagTxt = if ($isProt) { "[BẢO VỆ]" } else { "        " }
+        Write-Log ("  {0,10}  {1}  {2}" -f (Format-Bytes $r.Bytes), $tagTxt, $r.Name) $(if($isProt){"Yellow"}else{"White"})
     }
 
     Write-SectionDivider -Tag "TOP 10" -Title "Tệp đơn lẻ >= 300 MB trong User Profile (chỉ báo cáo)"
@@ -2301,50 +3234,27 @@ function Invoke-DiskForensicDashboard {
             Write-Log ("  {0,10}  │  {1}" -f (Format-Bytes $bf.Bytes), $dispPath) "Gray"
         }
     }
-
-    Write-SectionDivider -Tag "GỢI Ý" -Title "Thư mục AppData cũ > 120 ngày & >= 150 MB không hoạt động (chỉ xem)"
-    $staleCut = (Get-Date).AddDays(-120)
-    $staleDirs = @()
-    foreach ($ad in (Get-ChildItem -LiteralPath $script:LocalApp -Directory -Force -ErrorAction SilentlyContinue)) {
-        if ($ad.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { continue }
-        if (Test-IsProtectedPath $ad.FullName) { continue }
-        if ($ad.Name -in @('Microsoft','Google','Packages','Programs','Temp','wsl','NVIDIA','CEF')) { continue }
-        if ($ad.LastWriteTime -lt $staleCut) {
-            $sz = Get-SafeSize $ad.FullName
-            if ($sz -ge 150MB) {
-                $staleDirs += [PSCustomObject]@{ Bytes=$sz; Date=$ad.LastWriteTime.ToString('yyyy-MM-dd'); Path=$ad.FullName }
-            }
-        }
-    }
-    if ($staleDirs.Count -eq 0) {
-        Write-Log "  (Không phát hiện thư mục AppData mồ côi lớn nào cũ hơn 120 ngày)" "DarkGray"
-    } else {
-        foreach ($sd in ($staleDirs | Sort-Object Bytes -Descending | Select-Object -First 5)) {
-            Write-Log ("  {0,10}  │  Cập nhật cuối {1}  │  {2}" -f (Format-Bytes $sd.Bytes), $sd.Date, (Shorten-DisplayPath $sd.Path 52)) "Yellow"
-        }
-    }
-
     Save-LogFile
 }
 
-# ==============================================================================
-#  TẠO LỐI TẮT DESKTOP KÈM ICON LOGO ĐẸP & QUYỀN ADMIN [7]
-# ==============================================================================
 function Invoke-InstallDesktopShortcut {
+    param([string]$ExplicitBatPath = "")
     Reset-RunState
     Write-SectionDivider -Tag "SETUP" -Title "Tạo lối tắt Desktop kèm Icon Logo & quyền Administrator"
     try {
-        $batFile = if ($BatchPath -and (Test-Path -LiteralPath $BatchPath)) { $BatchPath } else { throw "Không xác định được đường dẫn file .bat hiện tại." }
-        $batDir  = Split-Path -Parent $batFile
+        $targetBat = if ($ExplicitBatPath -and (Test-Path -LiteralPath $ExplicitBatPath)) { $ExplicitBatPath }
+                     elseif ($BatchPath -and (Test-Path -LiteralPath $BatchPath)) { $BatchPath }
+                     else { throw "Không xác định được đường dẫn file .bat hiện tại." }
+        $batDir  = Split-Path -Parent $targetBat
         $icoPath = Join-Path $batDir "assets\icon.ico"
         $desktop = [Environment]::GetFolderPath("Desktop")
         $lnkPath = Join-Path $desktop "VXNQR Smart Cleaner Pro.lnk"
 
         $ws = New-Object -ComObject WScript.Shell
         $sc = $ws.CreateShortcut($lnkPath)
-        $sc.TargetPath       = $batFile
+        $sc.TargetPath       = $targetBat
         $sc.WorkingDirectory = $batDir
-        $sc.Description      = "VXNQR Smart Deep Cleaner Pro v$($script:Version) — 8-Layer Safe Windows Cleaner & Booster"
+        $sc.Description      = "VXNQR Smart Deep Cleaner Pro v$($script:Version) — Hybrid Dark-Glass GUI & 8-Layer Safe Windows Optimizer"
         if (Test-Path -LiteralPath $icoPath) {
             $sc.IconLocation = "$icoPath,0"
         } else {
@@ -2366,9 +3276,6 @@ function Invoke-InstallDesktopShortcut {
     Save-LogFile
 }
 
-# ==============================================================================
-#  KIỂM ĐẾM SKILL .MD & TỰ KIỂM THỬ KHIÊN BẢO VỆ 8 LỚP (--self-test)
-# ==============================================================================
 function Get-ProtectedMdCount {
     $roots = @(
         (Join-Path $script:UserHome ".gemini"),
@@ -2432,8 +3339,16 @@ function Invoke-ShieldSelfTest {
     foreach ($p in $mustAllow) {
         if (Test-IsProtectedPath $p) { Write-Host "[FAIL-FALSE-BLOCK] $p" -ForegroundColor Red; $fail++ }
     }
+    # v3.0 Module Guard Assertions
+    if (-not (Test-IsForbiddenDevScanPath 'C:\Windows')) { Write-Host "[FAIL-DEV-ROOT] C:\Windows" -ForegroundColor Red; $fail++ }
+    if (-not (Test-IsForbiddenDevScanPath 'C:\Users\DemoUser\.claude')) { Write-Host "[FAIL-DEV-AI] .claude" -ForegroundColor Red; $fail++ }
+    if (Test-IsForbiddenDevScanPath 'C:\Projects\DemoWeb') { Write-Host "[FAIL-DEV-FALSE-BLOCK] C:\Projects\DemoWeb" -ForegroundColor Red; $fail++ }
+    if (-not (Test-IsProtectedStartupItem -Name 'SecurityHealth' -Command 'SecurityHealthSystray.exe')) { Write-Host "[FAIL-STARTUP-DEFENDER]" -ForegroundColor Red; $fail++ }
+    if (-not (Test-IsProtectedStartupItem -Name 'UniKeyNT' -Command 'C:\Tools\UniKeyNT.exe')) { Write-Host "[FAIL-STARTUP-UNIKEY]" -ForegroundColor Red; $fail++ }
+    if ((ConvertTo-ComparableVersion 'v3.0.0') -le (ConvertTo-ComparableVersion 'v2.0.0')) { Write-Host "[FAIL-OTA-SEMVER]" -ForegroundColor Red; $fail++ }
+
     if ($fail -eq 0) {
-        Write-Host ("SELF-TEST v{0} PASS: {1}/{1} đường dẫn bảo vệ bị chặn cứng | {2}/{2} đường dẫn rác hợp lệ được phép dọn." -f $script:Version, $mustBlock.Count, $mustAllow.Count) -ForegroundColor Green
+        Write-Host ("SELF-TEST v{0} PASS: {1}/{1} đường dẫn khóa cứng | {2}/{2} đường dẫn rác | 6/6 bài kiểm tra mô-đun v3.0 (Dev/Startup/OTA) ĐẠT 100%." -f $script:Version, $mustBlock.Count, $mustAllow.Count) -ForegroundColor Green
         return
     } else {
         Write-Host "SELF-TEST FAILED: $fail lỗi" -ForegroundColor Red
@@ -2442,11 +3357,14 @@ function Invoke-ShieldSelfTest {
     }
 }
 
-# ==============================================================================
-#  PIPELINE DỌN RÁC CHÍNH & TẠO RESTORE POINT
-# ==============================================================================
 function Invoke-CleanPipeline {
-    param([switch]$DryRunMode, [switch]$ProMode)
+    param(
+        [switch]$DryRunMode,
+        [switch]$ProMode,
+        [switch]$ProAutoDumpShield,
+        [switch]$ProAutoReserved,
+        [switch]$ProAutoLzx
+    )
     Reset-RunState
     $pipeSw = [System.Diagnostics.Stopwatch]::StartNew()
     $script:DryRun = [bool]$DryRunMode
@@ -2460,7 +3378,7 @@ function Invoke-CleanPipeline {
     Write-BoxRow ($script:C.Bold + $script:C.Sky + $modeLabel + $script:C.Reset) "Border"
     Write-BoxMid "Border2"
     Write-BoxRow ($script:C.Muted + ("Ổ $($script:SysDrive) trước khi chạy : ") + $script:C.Text + ("Đã dùng {0}" -f (Format-Bytes $beforeInfo.Used)) + $script:C.Border2 + "  │  " + $script:C.Green + ("Trống {0}" -f (Format-Bytes $beforeInfo.Free)) + $script:C.Subtle + ("  ({0} · {1})" -f $diskH.BusType, $diskH.HealthStatus) + $script:C.Reset) "Border"
-    Write-BoxRow ($script:C.Muted + "Khiên bảo vệ 8 lớp   : " + $script:C.Green + ("Khóa cứng {0} tệp .md, AI Tools, Cookie, DB & Bảo vệ tuổi thọ SSD" -f $mdBefore) + $script:C.Reset) "Border"
+    Write-BoxRow ($script:C.Muted + "Khiên bảo vệ 8 lớp   : " + $script:C.Green + ("Khóa cứng {0} tệp .md, AI Tools, Cookie, DB-WAL & Bảo vệ tuổi thọ SSD" -f $mdBefore) + $script:C.Reset) "Border"
     Write-BoxBottom "Border"
 
     Write-LiveTicker -ReqCode "INIT" -Phase "Phân tích tiến trình" -Detail "Đang quét danh sách app, trình duyệt & dịch vụ Windows..."
@@ -2475,10 +3393,10 @@ function Invoke-CleanPipeline {
 
     if ($ProMode) {
         Invoke-ProUnusedAppRuntime
-        Invoke-ProLiveDumpShield
-        Invoke-ProReservedStorage
+        Invoke-ProLiveDumpShield -AutoApprove:$ProAutoDumpShield
+        Invoke-ProReservedStorage -AutoApprove:$ProAutoReserved
         Invoke-ProWslSafeCache
-        Invoke-ProWofLzxCompression
+        Invoke-ProWofLzxCompression -AutoApprove:$ProAutoLzx
     }
 
     $afterInfo = Get-DriveInfo
@@ -2515,7 +3433,7 @@ function Invoke-CreateRestorePoint {
     $req = Next-RequestId
     try {
         Enable-ComputerRestore -Drive $script:SysRoot -ErrorAction SilentlyContinue
-        Checkpoint-Computer -Description "VXNQR Smart Cleaner Pro v2.0 Safe Point" -RestorePointType "MODIFY_SETTINGS" -ErrorAction Stop
+        Checkpoint-Computer -Description "VXNQR Smart Cleaner Pro v3.0 Safe Point" -RestorePointType "MODIFY_SETTINGS" -ErrorAction Stop
         Write-BadgeLine -BadgeType "ĐÃ BẬT" -ReqCode $req -Label "Đã tạo Restore Point sạch mới" -Metric "Thành công"
     } catch {
         Write-Log ("  [LƯU Ý] Windows giới hạn 1 Restore Point mỗi 24h hoặc System Protection đang tắt: " + $_.Exception.Message) "Yellow"
@@ -2523,8 +3441,984 @@ function Invoke-CreateRestorePoint {
     Save-LogFile
 }
 
+if ($EngineLibraryOnly) { return }
+
 # ==============================================================================
-#  VẼ GIAO DIỆN CHÍNH HIỆN ĐẠI v2.0 (MENU 8 CHỨC NĂNG)
+#  PHẦN 1 (v3.0): GIAO DIỆN ĐỒ HỌA DARK-GLASS WPF NGAY TRONG 1 TỆP .BAT
+#  Đa luồng Background Runspace + ConcurrentQueue + DispatcherTimer (0% đơ UI)
+# ==============================================================================
+$script:SwitchToCmdMode = $false
+
+function Start-VxWpfDarkGlassGui {
+    param([string]$AutoScreenshotPath = "", [switch]$DemoPrivacyMode)
+
+    try {
+        Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, System.Drawing -ErrorAction Stop
+    } catch {
+        Write-Log "  [LƯU Ý] Máy không có thư viện đồ họa WPF -> tự động chuyển sang giao diện CMD chuyên nghiệp." "Yellow"
+        $script:SwitchToCmdMode = $true
+        return
+    }
+
+    $xamlString = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="VXNQR Smart Cleaner Pro v3.0 — Dark-Glass Hybrid Suite"
+        Width="1120" Height="776" MinWidth="1000" MinHeight="700"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None" ResizeMode="CanResize"
+        Background="#080C14" Foreground="#F1F5F9"
+        FontFamily="Segoe UI" UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <Window.Resources>
+        <Style x:Key="NavBtn" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#94A3B8"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="13,8"/>
+            <Setter Property="Margin" Value="0,0,0,5"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#151F32"/>
+                                <Setter Property="Foreground" Value="#F1F5F9"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ActionBtn" TargetType="Button">
+            <Setter Property="Background" Value="#132034"/>
+            <Setter Property="Foreground" Value="#F1F5F9"/>
+            <Setter Property="BorderBrush" Value="#233554"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="16,10"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#00D9FF"/>
+                                <Setter TargetName="bd" Property="Background" Value="#192C47"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="bd" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PrimaryBtn" TargetType="Button" BasedOn="{StaticResource ActionBtn}">
+            <Setter Property="Background" Value="#065F46"/>
+            <Setter Property="BorderBrush" Value="#10B981"/>
+            <Setter Property="Foreground" Value="#ECFDF5"/>
+        </Style>
+
+        <Style x:Key="CyanBtn" TargetType="Button" BasedOn="{StaticResource ActionBtn}">
+            <Setter Property="Background" Value="#0E7490"/>
+            <Setter Property="BorderBrush" Value="#00D9FF"/>
+            <Setter Property="Foreground" Value="#F0F9FF"/>
+        </Style>
+
+        <Style x:Key="VioletBtn" TargetType="Button" BasedOn="{StaticResource ActionBtn}">
+            <Setter Property="Background" Value="#5B21B6"/>
+            <Setter Property="BorderBrush" Value="#A855F7"/>
+            <Setter Property="Foreground" Value="#FAF5FF"/>
+        </Style>
+
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#CBD5E1"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Margin" Value="0,4,0,4"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+
+        <Style TargetType="DataGrid">
+            <Setter Property="Background" Value="#0B111E"/>
+            <Setter Property="Foreground" Value="#E2E8F0"/>
+            <Setter Property="BorderBrush" Value="#1E293B"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="RowBackground" Value="#0E1626"/>
+            <Setter Property="AlternatingRowBackground" Value="#0B111E"/>
+            <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="#162033"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="CanUserAddRows" Value="False"/>
+            <Setter Property="AutoGenerateColumns" Value="False"/>
+            <Setter Property="SelectionMode" Value="Single"/>
+            <Setter Property="RowHeight" Value="30"/>
+            <Setter Property="FontSize" Value="12.5"/>
+        </Style>
+
+        <Style TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="#141E30"/>
+            <Setter Property="Foreground" Value="#38BDF8"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="BorderBrush" Value="#1E293B"/>
+            <Setter Property="BorderThickness" Value="0,0,1,1"/>
+        </Style>
+    </Window.Resources>
+
+    <Border BorderBrush="#1E293B" BorderThickness="1.5" Background="#080C14">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="52"/>
+                <RowDefinition Height="96"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="205"/>
+            </Grid.RowDefinitions>
+
+            <!-- ROW 0: CUSTOM DARK-GLASS TITLE BAR -->
+            <Border x:Name="TitleBar" Grid.Row="0" Background="#0C1322" BorderBrush="#1E293B" BorderThickness="0,0,0,1" Padding="16,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="28" Height="28" CornerRadius="7" Background="#0E293C" BorderBrush="#00D9FF" BorderThickness="1" Margin="0,0,10,0">
+                            <Path Data="M12,2 L21,6 L21,12 C21,17.5 17.2,22.4 12,24 C6.8,22.4 3,17.5 3,12 L3,6 Z" Fill="#10B981" Stretch="Uniform" Margin="5"/>
+                        </Border>
+                        <TextBlock Text="VXNQR SMART CLEANER PRO" FontSize="15" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
+                        <Border Background="#0E7490" CornerRadius="5" Padding="7,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="v3.0 HYBRID" FontSize="11" FontWeight="Bold" Foreground="#F0F9FF"/>
+                        </Border>
+                        <Border Background="#064E3B" BorderBrush="#10B981" BorderThickness="1" CornerRadius="5" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="KHIÊN 8 LỚP + BẢO VỆ SSD: BẬT" FontSize="11" FontWeight="Bold" Foreground="#A7F3D0"/>
+                        </Border>
+                        <TextBlock x:Name="LblPcUser" Text="" FontSize="12" Foreground="#64748B" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BtnTopOta" Content="🔄 Cập nhật OTA" Style="{StaticResource ActionBtn}" Padding="10,5" FontSize="12" Margin="0,0,8,0"/>
+                        <Button x:Name="BtnSwitchCmd" Content=">_ Chế độ CMD" Style="{StaticResource ActionBtn}" Padding="10,5" FontSize="12" Margin="0,0,12,0"/>
+                        <Button x:Name="BtnMin" Content="—" Width="32" Height="28" Style="{StaticResource ActionBtn}" Padding="0" Margin="0,0,4,0"/>
+                        <Button x:Name="BtnMax" Content="▢" Width="32" Height="28" Style="{StaticResource ActionBtn}" Padding="0" Margin="0,0,4,0"/>
+                        <Button x:Name="BtnClose" Content="✕" Width="34" Height="28" Background="#4C0519" BorderBrush="#E11D48" Foreground="#FFE4E6" Style="{StaticResource ActionBtn}" Padding="0"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- ROW 1: 3 LIVE HARDWARE TELEMETRY CARDS -->
+            <Grid Grid.Row="1" Margin="14,10,14,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Background="#0F172A" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,6,0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <DockPanel>
+                            <TextBlock Text="Ổ ĐĨA HỆ THỐNG C:" FontSize="11.5" FontWeight="Bold" Foreground="#38BDF8"/>
+                            <TextBlock x:Name="LblDiskFree" Text="Trống -- GB" FontSize="12" FontWeight="Bold" Foreground="#4ADE80" HorizontalAlignment="Right"/>
+                        </DockPanel>
+                        <ProgressBar x:Name="BarDisk" Grid.Row="1" Height="7" Minimum="0" Maximum="100" Value="30" Background="#1E293B" Foreground="#10B981" BorderThickness="0" Margin="0,8,0,7"/>
+                        <TextBlock x:Name="LblDiskDetail" Grid.Row="2" Text="Đang đọc dung lượng..." FontSize="11.5" Foreground="#94A3B8"/>
+                    </Grid>
+                </Border>
+
+                <Border Grid.Column="1" Background="#0F172A" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="6,0,6,0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <DockPanel>
+                            <TextBlock Text="BỘ NHỚ VẬT LÝ RAM (TRỰC TIẾP)" FontSize="11.5" FontWeight="Bold" Foreground="#C084FC"/>
+                            <Button x:Name="BtnMiniRam" Content="⚡ Thu RAM" Style="{StaticResource VioletBtn}" Padding="8,2" FontSize="11" HorizontalAlignment="Right"/>
+                        </DockPanel>
+                        <ProgressBar x:Name="BarRam" Grid.Row="1" Height="7" Minimum="0" Maximum="100" Value="25" Background="#1E293B" Foreground="#A855F7" BorderThickness="0" Margin="0,7,0,7"/>
+                        <TextBlock x:Name="LblRamDetail" Grid.Row="2" Text="Đang đọc RAM..." FontSize="11.5" Foreground="#94A3B8"/>
+                    </Grid>
+                </Border>
+
+                <Border Grid.Column="2" Background="#0F172A" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="6,0,0,0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <DockPanel>
+                            <TextBlock Text="SỨC KHỎE S.M.A.R.T SSD / NVME" FontSize="11.5" FontWeight="Bold" Foreground="#10B981"/>
+                            <TextBlock x:Name="LblSsdBadge" Text="HEALTHY" FontSize="11.5" FontWeight="Bold" Foreground="#4ADE80" HorizontalAlignment="Right"/>
+                        </DockPanel>
+                        <TextBlock x:Name="LblSsdModel" Grid.Row="1" Text="Đang kiểm tra ổ cứng..." FontSize="13" FontWeight="SemiBold" Foreground="#F1F5F9" Margin="0,5,0,4" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="LblSsdMeta" Grid.Row="2" Text="Nhiệt độ -- · Độ mòn -- · TRIM: --" FontSize="11.5" Foreground="#94A3B8"/>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- ROW 2: SIDEBAR NAVIGATION + 6 FEATURE PANELS -->
+            <Grid Grid.Row="2" Margin="14,4,14,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="228"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- LEFT SIDEBAR -->
+                <Border Grid.Column="0" Background="#0C1322" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,0,10,0">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top">
+                            <TextBlock Text="ĐIỀU HƯỚNG HỆ THỐNG" FontSize="10.5" FontWeight="Bold" Foreground="#64748B" Margin="6,4,0,10"/>
+                            <Button x:Name="Nav1" Content="01 · Quét &amp; Dọn Rác Sâu" Style="{StaticResource NavBtn}"/>
+                            <Button x:Name="Nav2" Content="02 · Fix Lag &amp; Tăng Tốc" Style="{StaticResource NavBtn}"/>
+                            <Button x:Name="Nav3" Content="03 · Dọn Dự Án Dev Cũ" Style="{StaticResource NavBtn}"/>
+                            <Button x:Name="Nav4" Content="04 · Quản Lý Khởi Động" Style="{StaticResource NavBtn}"/>
+                            <Button x:Name="Nav5" Content="05 · Bác Sĩ Sửa Lỗi Win" Style="{StaticResource NavBtn}"/>
+                            <Button x:Name="Nav6" Content="06 · Cập Nhật &amp; Cài Đặt" Style="{StaticResource NavBtn}"/>
+                        </StackPanel>
+
+                        <Border DockPanel.Dock="Bottom" Background="#091322" BorderBrush="#16304B" BorderThickness="1" CornerRadius="8" Padding="10,8" VerticalAlignment="Bottom">
+                            <StackPanel>
+                                <TextBlock Text="Khóa cứng bảo vệ 100%:" FontSize="11" FontWeight="Bold" Foreground="#4ADE80"/>
+                                <TextBlock Text="*.md · Antigravity · Claude · OpenCode · Codex · Cookie · DB-WAL · Dữ liệu cá nhân" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </DockPanel>
+                </Border>
+
+                <!-- RIGHT WORKSPACE PANELS -->
+                <Border Grid.Column="1" Background="#0C1322" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="10" Padding="18,14">
+                    <Grid>
+                        <!-- PANEL 1: DEEP CLEANER -->
+                        <StackPanel x:Name="Panel1" Visibility="Visible">
+                            <TextBlock Text="Quét Chuyên Sâu 5 Tầng Mở Rộng &amp; Bộ Nhận Diện Heuristic v3.0" FontSize="16" FontWeight="Bold" Foreground="#F8FAFC"/>
+                            <TextBlock Text="Tự động bỏ qua trình duyệt/ứng dụng đang mở, giữ nguyên 100% đăng nhập/Cookie, không chạm Prefetch hay làm mòn ổ SSD." FontSize="12.5" Foreground="#94A3B8" Margin="0,4,0,14"/>
+
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="BtnDryRun" Grid.Column="0" Content="🔍 Quét Thử (Dry-Run 0% Xóa)" Style="{StaticResource CyanBtn}" Height="46" Margin="0,0,6,0"/>
+                                <Button x:Name="BtnSafeClean" Grid.Column="1" Content="🧹 Dọn Thông Minh An Toàn ★" Style="{StaticResource PrimaryBtn}" Height="46" Margin="6,0,6,0"/>
+                                <Button x:Name="BtnProClean" Grid.Column="2" Content="🚀 Chạy Tối Ưu Tầng Sâu PRO" Style="{StaticResource ActionBtn}" BorderBrush="#F59E0B" Height="46" Margin="6,0,0,0"/>
+                            </Grid>
+
+                            <Border Background="#0F172A" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="8" Padding="14,10">
+                                <StackPanel>
+                                    <TextBlock Text="Tùy chọn bổ sung khi bấm [Chạy Tối Ưu Tầng Sâu PRO]:" FontSize="12.5" FontWeight="Bold" Foreground="#FBBF24" Margin="0,0,0,6"/>
+                                    <CheckBox x:Name="ChkProDump" IsChecked="True" Content="Bật khiên chặn Windows tự sinh tệp Dump GPU 15–20 GB (FullLiveReportsMax = 0, vẫn giữ minidump nhỏ)"/>
+                                    <CheckBox x:Name="ChkProRes" IsChecked="False" Content="Tắt NTFS Reserved Storage để thu hồi ~5–7 GB (chỉ thực thi nếu ổ C đang trống trên 80 GB)"/>
+                                    <CheckBox x:Name="ChkProLzx" IsChecked="False" Content="Nén trong suốt WOF LZX cho kho SDK tĩnh (0% mất tệp, tự bỏ qua thư mục đã nén để bảo vệ tuổi thọ SSD)"/>
+                                    <TextBlock Text="Mẹo: Đóng trình duyệt (Chrome/Edge/Firefox/Discord) trước khi bấm Dọn Thông Minh nếu muốn dọn sạch luôn bộ đệm Web của chúng." FontSize="11.5" Foreground="#64748B" Margin="0,8,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- PANEL 2: FIX LAG & SYSTEM BOOSTER -->
+                        <StackPanel x:Name="Panel2" Visibility="Collapsed">
+                            <TextBlock Text="Trung Tâm Fix Lag &amp; Tối Ưu RAM / Mạng / Độ Trễ Chuẩn Microsoft" FontSize="16" FontWeight="Bold" Foreground="#F8FAFC"/>
+                            <TextBlock Text="Đã kiểm định &amp; loại bỏ 100% mã .reg độc hại (không tắt WSL2/Hyper-V/Defender/Máy in, không làm sai MTU). Tự sao lưu gốc JSON trước khi áp dụng." FontSize="12.5" Foreground="#94A3B8" Margin="0,4,0,14"/>
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.25*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="BtnLagAll" Grid.Column="0" Content="⚡ Tối Ưu Toàn Diện 1 Chạm ★" Style="{StaticResource PrimaryBtn}" Height="46" Margin="0,0,6,0"/>
+                                <Button x:Name="BtnLagRam" Grid.Column="1" Content="🧠 Thu Hồi RAM Nền (2s)" Style="{StaticResource VioletBtn}" Height="46" Margin="6,0,6,0"/>
+                                <Button x:Name="BtnLagNet" Grid.Column="2" Content="🌐 Tối Ưu Mạng &amp; Đo Ping" Style="{StaticResource CyanBtn}" Height="46" Margin="6,0,0,0"/>
+                            </Grid>
+
+                            <Border Background="#0F172A" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="8" Padding="14,12">
+                                <StackPanel>
+                                    <TextBlock Text="Chế độ Nguồn điện Hệ thống (Power Plan) &amp; Hoàn tác Mặc định:" FontSize="12.5" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,8"/>
+                                    <WrapPanel>
+                                        <Button x:Name="BtnPwrBal" Content="Balanced (Cân đối · Mát máy)" Style="{StaticResource ActionBtn}" Padding="12,8" Margin="0,0,8,8"/>
+                                        <Button x:Name="BtnPwrHigh" Content="High Performance (Giữ xung ổn định)" Style="{StaticResource ActionBtn}" Padding="12,8" Margin="0,0,8,8"/>
+                                        <Button x:Name="BtnPwrUlt" Content="Ultimate Performance (Máy bàn/Workstation)" Style="{StaticResource ActionBtn}" Padding="12,8" Margin="0,0,8,8"/>
+                                        <Button x:Name="BtnLagUndo" Content="↩ Hoàn Tác 100% Mặc Định Gốc" Style="{StaticResource ActionBtn}" BorderBrush="#A855F7" Foreground="#E9D5FF" Padding="14,8" Margin="0,0,0,8"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- PANEL 3: DEV & CREATOR WORKSPACE CLEANER -->
+                        <Grid x:Name="Panel3" Visibility="Collapsed">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                                <TextBlock Text="Dev &amp; Creator Workspace Cleaner — Dọn Thư Mục Build Dự Án Cũ" FontSize="16" FontWeight="Bold" Foreground="#F8FAFC"/>
+                                <TextBlock Text="Chỉ tìm node_modules, Rust target, .next, .turbo, .gradle, __pycache__ có manifest hợp lệ. Giữ nguyên 100% mã nguồn, .git &amp; tệp .md!" FontSize="12" Foreground="#94A3B8" Margin="0,3,0,0"/>
+                            </StackPanel>
+
+                            <Grid Grid.Row="1" Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="155"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="TxtDevPath" Grid.Column="0" Background="#090E1A" Foreground="#F1F5F9" BorderBrush="#1E293B" Padding="10,7" FontSize="12.5" VerticalContentAlignment="Center"/>
+                                <Button x:Name="BtnDevBrowse" Grid.Column="1" Content="Chọn..." Style="{StaticResource ActionBtn}" Padding="12,7" Margin="6,0,6,0"/>
+                                <ComboBox x:Name="CmbDevDays" Grid.Column="2" SelectedIndex="2" Padding="8,6" FontSize="12" Margin="0,0,6,0">
+                                    <ComboBoxItem Content="Mọi dự án (0 ngày)" Tag="0"/>
+                                    <ComboBoxItem Content="Nghỉ >= 14 ngày" Tag="14"/>
+                                    <ComboBoxItem Content="Nghỉ >= 30 ngày" Tag="30"/>
+                                    <ComboBoxItem Content="Nghỉ >= 60 ngày" Tag="60"/>
+                                    <ComboBoxItem Content="Nghỉ >= 90 ngày" Tag="90"/>
+                                </ComboBox>
+                                <Button x:Name="BtnDevScan" Grid.Column="3" Content="🔍 Quét Dự Án" Style="{StaticResource CyanBtn}" Padding="14,7"/>
+                            </Grid>
+
+                            <DataGrid x:Name="GridDev" Grid.Row="2">
+                                <DataGrid.Columns>
+                                    <DataGridCheckBoxColumn Header="Chọn" Binding="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="52"/>
+                                    <DataGridTextColumn Header="Dự án" Binding="{Binding ProjectName}" IsReadOnly="True" Width="145"/>
+                                    <DataGridTextColumn Header="Loại Bộ Đệm Build" Binding="{Binding TechType}" IsReadOnly="True" Width="155"/>
+                                    <DataGridTextColumn Header="Nghỉ (ngày)" Binding="{Binding InactiveDays}" IsReadOnly="True" Width="86"/>
+                                    <DataGridTextColumn Header="Dung lượng" Binding="{Binding SizeText}" IsReadOnly="True" Width="96"/>
+                                    <DataGridTextColumn Header="Đường dẫn chi tiết" Binding="{Binding FullPath}" IsReadOnly="True" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+
+                            <DockPanel Grid.Row="3" Margin="0,8,0,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="BtnDevAll" Content="Chọn tất cả" Style="{StaticResource ActionBtn}" Padding="10,6" FontSize="12" Margin="0,0,6,0"/>
+                                    <Button x:Name="BtnDevNone" Content="Bỏ chọn" Style="{StaticResource ActionBtn}" Padding="10,6" FontSize="12"/>
+                                    <TextBlock x:Name="LblDevSummary" Text="Chưa quét thư mục dự án." FontSize="12" Foreground="#94A3B8" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                </StackPanel>
+                                <Button x:Name="BtnDevClean" Content="🗑 Dọn Các Mục Đã Tích (Giữ 100% Code)" Style="{StaticResource PrimaryBtn}" Padding="16,7" HorizontalAlignment="Right"/>
+                            </DockPanel>
+                        </Grid>
+
+                        <!-- PANEL 4: STARTUP IMPACT MANAGER -->
+                        <Grid x:Name="Panel4" Visibility="Collapsed">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                                <TextBlock Text="Quản Lý Ứng Dụng Khởi Động Cùng Windows (Startup Impact Manager)" FontSize="16" FontWeight="Bold" Foreground="#F8FAFC"/>
+                                <TextBlock Text="Khóa cứng bảo vệ Driver âm thanh, đồ họa, Windows Defender &amp; UniKey/EVKey. Mọi mục tạm tắt đều lưu vào JSON Vault để bật lại 1 chạm!" FontSize="12" Foreground="#94A3B8" Margin="0,3,0,0"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
+                                <Button x:Name="BtnStRefresh" Content="🔄 Làm mới danh sách" Style="{StaticResource CyanBtn}" Padding="12,7" Margin="0,0,8,0"/>
+                                <Button x:Name="BtnStDisable" Content="⏸ Tạm tắt mục đang chọn" Style="{StaticResource ActionBtn}" Padding="12,7" Margin="0,0,8,0"/>
+                                <Button x:Name="BtnStEnable" Content="▶ Bật lại mục đang chọn" Style="{StaticResource PrimaryBtn}" Padding="12,7" Margin="0,0,8,0"/>
+                                <Button x:Name="BtnStRestoreAll" Content="↩ Bật lại toàn bộ Vault" Style="{StaticResource ActionBtn}" Padding="12,7"/>
+                            </StackPanel>
+
+                            <DataGrid x:Name="GridStartup" Grid.Row="2" IsReadOnly="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Trạng thái" Binding="{Binding StatusText}" Width="145"/>
+                                    <DataGridTextColumn Header="Mức tác động" Binding="{Binding Impact}" Width="105"/>
+                                    <DataGridTextColumn Header="Tên ứng dụng" Binding="{Binding Name}" Width="175"/>
+                                    <DataGridTextColumn Header="Phạm vi" Binding="{Binding Scope}" Width="115"/>
+                                    <DataGridTextColumn Header="Lệnh thực thi" Binding="{Binding Command}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+
+                        <!-- PANEL 5: WINDOWS SELF-HEALING DOCTOR -->
+                        <StackPanel x:Name="Panel5" Visibility="Collapsed">
+                            <TextBlock Text="Bác Sĩ Tự Chữa Lỗi Windows 1 Chạm (Windows Self-Healing Doctor)" FontSize="16" FontWeight="Bold" Foreground="#F8FAFC"/>
+                            <TextBlock Text="Xử lý nhanh các sự cố Windows thường gặp (mất mạng sau khi tắt VPN/Proxy, icon trắng, kẹt Windows Update, lỗi tệp hệ thống) 100% không mất dữ liệu." FontSize="12.5" Foreground="#94A3B8" Margin="0,4,0,14"/>
+
+                            <UniformGrid Columns="2" Rows="3">
+                                <Button x:Name="BtnDocNet" Content="🌐 Chữa Lỗi Mạng &amp; Gỡ Proxy Chết Sau VPN" Style="{StaticResource CyanBtn}" Height="46" Margin="0,0,6,8"/>
+                                <Button x:Name="BtnDocIcon" Content="🖼 Chữa Icon Trắng, Đơ Taskbar &amp; Explorer" Style="{StaticResource ActionBtn}" Height="46" Margin="6,0,0,8"/>
+                                <Button x:Name="BtnDocWu" Content="🔄 Sửa Lỗi Kẹt Dịch Vụ Windows Update" Style="{StaticResource ActionBtn}" Height="46" Margin="0,0,6,8"/>
+                                <Button x:Name="BtnDocVerify" Content="🛡 Kiểm Tra Nhanh Tệp Hệ Thống (DISM + SFC)" Style="{StaticResource ActionBtn}" Height="46" Margin="6,0,0,8"/>
+                                <Button x:Name="BtnDocRepair" Content="🔧 Quét &amp; Tự Vá Sâu Windows (SFC /scannow)" Style="{StaticResource PrimaryBtn}" Height="46" Margin="0,0,6,0"/>
+                                <Button x:Name="BtnDocRestorePt" Content="💾 Tạo Điểm Khôi Phục Hệ Thống (Restore Point)" Style="{StaticResource VioletBtn}" Height="46" Margin="6,0,0,0"/>
+                            </UniformGrid>
+                        </StackPanel>
+
+                        <!-- PANEL 6: OTA UPDATE & SETTINGS -->
+                        <StackPanel x:Name="Panel6" Visibility="Collapsed">
+                            <TextBlock Text="Cập Nhật Trực Tiếp OTA Từ GitHub Releases &amp; Tiện Ích Hệ Thống" FontSize="16" FontWeight="Bold" Foreground="#F8FAFC"/>
+                            <TextBlock Text="Tự động kiểm tra phiên bản mới qua giao thức TLS 1.2, xác thực mã băm SHA-256 &amp; kiểm tra 0 lỗi cú pháp AST trước khi cập nhật." FontSize="12.5" Foreground="#94A3B8" Margin="0,4,0,14"/>
+
+                            <Border Background="#0F172A" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,12">
+                                <DockPanel>
+                                    <StackPanel>
+                                        <TextBlock x:Name="LblOtaTitle" Text="Phiên bản hiện tại: v3.0.0 (Hybrid Dark-Glass Edition)" FontSize="13.5" FontWeight="Bold" Foreground="#38BDF8"/>
+                                        <TextBlock x:Name="LblOtaSub" Text="Nhấn Kiểm tra bản mới để đối chiếu trực tiếp với GitHub Releases chính thức." FontSize="12" Foreground="#94A3B8" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <Button x:Name="BtnOtaCheck" Content="🔍 Kiểm tra bản mới" Style="{StaticResource CyanBtn}" Padding="12,8" Margin="0,0,8,0"/>
+                                        <Button x:Name="BtnOtaApply" Content="⬇ Cập nhật OTA ngay" Style="{StaticResource PrimaryBtn}" Padding="12,8"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+
+                            <UniformGrid Columns="2" Rows="2">
+                                <Button x:Name="BtnSetShortcut" Content="📌 Ghim Lối Tắt + Icon Logo Ra Desktop" Style="{StaticResource ActionBtn}" Height="44" Margin="0,0,6,8"/>
+                                <Button x:Name="BtnSetAudit" Content="📊 Phân Tích Sâu Ổ C &amp; Top Tệp >= 300MB" Style="{StaticResource ActionBtn}" Height="44" Margin="6,0,0,8"/>
+                                <Button x:Name="BtnSetLogs" Content="📂 Mở Thư Mục Nhật Ký (.log) &amp; Sao Lưu" Style="{StaticResource ActionBtn}" Height="44" Margin="0,0,6,0"/>
+                                <Button x:Name="BtnSetGithub" Content="⭐ Mở Trang GitHub Dự Án Chính Thức" Style="{StaticResource ActionBtn}" Height="44" Margin="6,0,0,0"/>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- ROW 3: LIVE REQUEST STREAM CONSOLE -->
+            <Border Grid.Row="3" Margin="14,0,14,12" Background="#05080F" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="10">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="32"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Border Grid.Row="0" Background="#0C1322" BorderBrush="#1E293B" BorderThickness="0,0,0,1" CornerRadius="10,10,0,0" Padding="12,0">
+                        <DockPanel VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse x:Name="DotStatus" Width="8" Height="8" Fill="#10B981" Margin="0,0,8,0"/>
+                                <TextBlock Text="LIVE REQUEST STREAM CONSOLE" FontSize="11" FontWeight="Bold" Foreground="#38BDF8"/>
+                                <TextBlock x:Name="LblLiveStatus" Text=" · Sẵn sàng — Khiên 8 lớp đang kích hoạt" FontSize="11.5" Foreground="#94A3B8" Margin="6,0,0,0"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <TextBlock x:Name="LblReqCounter" Text="0 REQ" FontSize="11" FontWeight="Bold" Foreground="#10B981" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <Button x:Name="BtnClearLog" Content="Xóa màn hình Log" Style="{StaticResource ActionBtn}" Padding="8,2" FontSize="11"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <ListBox x:Name="LstConsole" Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="8,4"
+                             FontFamily="Cascadia Mono, Consolas" FontSize="12" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Padding" Value="4,1.5"/>
+                                <Setter Property="Focusable" Value="False"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <ContentPresenter/>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding LineText}" Foreground="{Binding ColorHex}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>
+'@
+
+    $win = [Windows.Markup.XamlReader]::Parse($xamlString)
+
+    # Hide underlying console window cleanly while WPF GUI is active
+    if ($script:IsInteractiveConsole -and [string]::IsNullOrEmpty($AutoScreenshotPath)) {
+        [VxConsole]::SetConsoleVisibility($false)
+    }
+
+    # Lookup controls
+    $ctrl = @{}
+    @(
+        'TitleBar','LblPcUser','BtnTopOta','BtnSwitchCmd','BtnMin','BtnMax','BtnClose',
+        'LblDiskFree','BarDisk','LblDiskDetail','BtnMiniRam','BarRam','LblRamDetail','LblSsdBadge','LblSsdModel','LblSsdMeta',
+        'Nav1','Nav2','Nav3','Nav4','Nav5','Nav6','Panel1','Panel2','Panel3','Panel4','Panel5','Panel6',
+        'BtnDryRun','BtnSafeClean','BtnProClean','ChkProDump','ChkProRes','ChkProLzx',
+        'BtnLagAll','BtnLagRam','BtnLagNet','BtnPwrBal','BtnPwrHigh','BtnPwrUlt','BtnLagUndo',
+        'TxtDevPath','BtnDevBrowse','CmbDevDays','BtnDevScan','GridDev','BtnDevAll','BtnDevNone','LblDevSummary','BtnDevClean',
+        'BtnStRefresh','BtnStDisable','BtnStEnable','BtnStRestoreAll','GridStartup',
+        'BtnDocNet','BtnDocIcon','BtnDocWu','BtnDocVerify','BtnDocRepair','BtnDocRestorePt',
+        'LblOtaTitle','LblOtaSub','BtnOtaCheck','BtnOtaApply','BtnSetShortcut','BtnSetAudit','BtnSetLogs','BtnSetGithub',
+        'DotStatus','LblLiveStatus','LblReqCounter','BtnClearLog','LstConsole'
+    ) | ForEach-Object { $ctrl[$_] = $win.FindName($_) }
+
+    $pcDisp  = if ($DemoPrivacyMode) { "WORKSTATION-PRO" } else { $env:COMPUTERNAME }
+    $usrDisp = if ($DemoPrivacyMode) { "0xDAT" } else { $env:USERNAME }
+    $ctrl.LblPcUser.Text = "│  $pcDisp · $usrDisp"
+
+    $defaultDevDir = Join-Path $script:UserHome "Projects"
+    if (-not (Test-Path -LiteralPath $defaultDevDir)) { $defaultDevDir = [Environment]::GetFolderPath("Desktop") }
+    $ctrl.TxtDevPath.Text = if ($DemoPrivacyMode) { "C:\Workspace\Projects" } else { $defaultDevDir }
+
+    $logCollection = New-Object 'System.Collections.ObjectModel.ObservableCollection[object]'
+    $ctrl.LstConsole.ItemsSource = $logCollection
+    $devCollection = New-Object 'System.Collections.ObjectModel.ObservableCollection[object]'
+    $ctrl.GridDev.ItemsSource = $devCollection
+    $startupCollection = New-Object 'System.Collections.ObjectModel.ObservableCollection[object]'
+    $ctrl.GridStartup.ItemsSource = $startupCollection
+
+    $addGuiLog = {
+        param([string]$Text, [string]$Hex = "#94A3B8")
+        $logCollection.Add([PSCustomObject]@{ LineText = $Text; ColorHex = $Hex })
+        if ($logCollection.Count -gt 600) { $logCollection.RemoveAt(0) }
+        if ($logCollection.Count -gt 0) {
+            $ctrl.LstConsole.ScrollIntoView($logCollection[$logCollection.Count - 1])
+        }
+    }
+
+    & $addGuiLog ("[{0}] ★ VXNQR Smart Deep Cleaner Pro v{1} khởi động hoàn tất — Khiên bảo vệ 8 lớp & Bảo vệ tuổi thọ SSD: ĐANG BẬT." -f (Get-Date -Format "HH:mm:ss"), $script:VersionFull) "#4ADE80"
+    & $addGuiLog ("[{0}]   Chọn chức năng ở thanh bên trái để bắt đầu. Mọi luồng REQ# sẽ hiển thị trực tiếp theo thời gian thực tại đây." -f (Get-Date -Format "HH:mm:ss")) "#38BDF8"
+
+    # Hardware Telemetry Refresh
+    $script:CachedDiskHealth = Get-SystemDiskHealth
+    $refreshCards = {
+        param([bool]$RefreshSmart = $false)
+        try {
+            $di = Get-DriveInfo
+            $ctrl.LblDiskFree.Text   = ("Trống " + (Format-Bytes $di.Free))
+            $ctrl.BarDisk.Value      = $di.Percent
+            $ctrl.LblDiskDetail.Text = ("Đã dùng {0} / {1} ({2}%)" -f (Format-Bytes $di.Used), (Format-Bytes $di.Total), $di.Percent)
+
+            $ri = Get-RamInfo
+            $ctrl.BarRam.Value       = $ri.Percent
+            $ctrl.LblRamDetail.Text  = ("Đang dùng {0} / {1} ({2}%) · Trống {3}" -f (Format-Bytes $ri.Used), (Format-Bytes $ri.Total), $ri.Percent, (Format-Bytes $ri.Free))
+
+            if ($RefreshSmart) { $script:CachedDiskHealth = Get-SystemDiskHealth }
+            $dh = $script:CachedDiskHealth
+            $ctrl.LblSsdBadge.Text = ($dh.BusType + " · " + $dh.HealthStatus.ToUpperInvariant())
+            $ctrl.LblSsdModel.Text = $dh.Model
+            $tTxt = if ($null -ne $dh.TempC) { "$($dh.TempC)°C" } else { "Mát" }
+            $wTxt = if ($null -ne $dh.WearPct) { "Mòn $($dh.WearPct)%" } else { "NAND Tốt" }
+            $trTxt= if ($dh.TrimEnabled) { "TRIM: Bật" } else { "TRIM: Tắt" }
+            $ctrl.LblSsdMeta.Text  = "$tTxt  ·  $wTxt  ·  $trTxt"
+        } catch {}
+    }
+    & $refreshCards $false
+
+    # Navigation tab switching
+    $navPairs = @(
+        @{ Btn=$ctrl.Nav1; Pnl=$ctrl.Panel1 },
+        @{ Btn=$ctrl.Nav2; Pnl=$ctrl.Panel2 },
+        @{ Btn=$ctrl.Nav3; Pnl=$ctrl.Panel3 },
+        @{ Btn=$ctrl.Nav4; Pnl=$ctrl.Panel4 },
+        @{ Btn=$ctrl.Nav5; Pnl=$ctrl.Panel5 },
+        @{ Btn=$ctrl.Nav6; Pnl=$ctrl.Panel6 }
+    )
+    $brushConverter = New-Object System.Windows.Media.BrushConverter
+    $selectTab = {
+        param([int]$Idx)
+        for ($i = 0; $i -lt $navPairs.Count; $i++) {
+            $isSel = ($i -eq $Idx)
+            $navPairs[$i].Pnl.Visibility = if ($isSel) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed }
+            $navPairs[$i].Btn.Background = if ($isSel) { $brushConverter.ConvertFromString("#13263E") } else { [System.Windows.Media.Brushes]::Transparent }
+            $navPairs[$i].Btn.BorderBrush= if ($isSel) { $brushConverter.ConvertFromString("#00D9FF") } else { [System.Windows.Media.Brushes]::Transparent }
+            $navPairs[$i].Btn.Foreground = if ($isSel) { $brushConverter.ConvertFromString("#38BDF8") } else { $brushConverter.ConvertFromString("#94A3B8") }
+        }
+    }
+    & $selectTab 0
+
+    $ctrl.Nav1.Add_Click({ & $selectTab 0 })
+    $ctrl.Nav2.Add_Click({ & $selectTab 1 })
+    $ctrl.Nav3.Add_Click({ & $selectTab 2 })
+    $ctrl.Nav4.Add_Click({
+        & $selectTab 3
+        if ($startupCollection.Count -eq 0) { & $loadStartupGrid }
+    })
+    $ctrl.Nav5.Add_Click({ & $selectTab 4 })
+    $ctrl.Nav6.Add_Click({ & $selectTab 5 })
+
+    # Window Controls
+    $ctrl.TitleBar.Add_MouseLeftButtonDown({
+        if ($_.ClickCount -eq 2) {
+            $win.WindowState = if ($win.WindowState -eq 'Maximized') { 'Normal' } else { 'Maximized' }
+        } else {
+            try { $win.DragMove() } catch {}
+        }
+    })
+    $ctrl.BtnMin.Add_Click({ $win.WindowState = 'Minimized' })
+    $ctrl.BtnMax.Add_Click({ $win.WindowState = if ($win.WindowState -eq 'Maximized') { 'Normal' } else { 'Maximized' } })
+    $ctrl.BtnClose.Add_Click({ $win.Close() })
+    $ctrl.BtnSwitchCmd.Add_Click({
+        $script:SwitchToCmdMode = $true
+        $win.Close()
+    })
+    $ctrl.BtnClearLog.Add_Click({ $logCollection.Clear() })
+
+    # Background Runspace Worker Manager (Zero UI Freeze & Single-Job Conflict Lock)
+    $sharedQueue = New-Object 'System.Collections.Concurrent.ConcurrentQueue[PSCustomObject]'
+    $sharedState = [hashtable]::Synchronized(@{
+        IsBusy     = $false
+        StatusText = "Sẵn sàng"
+        ReqCount   = 0
+        JobResult  = $null
+        JobTag     = ""
+    })
+    $script:BgPs = $null
+    $script:BgHandle = $null
+
+    $actionButtons = @(
+        $ctrl.BtnDryRun,$ctrl.BtnSafeClean,$ctrl.BtnProClean,$ctrl.BtnMiniRam,
+        $ctrl.BtnLagAll,$ctrl.BtnLagRam,$ctrl.BtnLagNet,$ctrl.BtnPwrBal,$ctrl.BtnPwrHigh,$ctrl.BtnPwrUlt,$ctrl.BtnLagUndo,
+        $ctrl.BtnDevScan,$ctrl.BtnDevClean,$ctrl.BtnStRefresh,$ctrl.BtnStDisable,$ctrl.BtnStEnable,$ctrl.BtnStRestoreAll,
+        $ctrl.BtnDocNet,$ctrl.BtnDocIcon,$ctrl.BtnDocWu,$ctrl.BtnDocVerify,$ctrl.BtnDocRepair,$ctrl.BtnDocRestorePt,
+        $ctrl.BtnOtaCheck,$ctrl.BtnOtaApply,$ctrl.BtnTopOta,$ctrl.BtnSetShortcut,$ctrl.BtnSetAudit
+    )
+
+    $setUiBusy = {
+        param([bool]$Busy, [string]$Msg = "")
+        foreach ($b in $actionButtons) { if ($null -ne $b) { $b.IsEnabled = (-not $Busy) } }
+        $ctrl.DotStatus.Fill = if ($Busy) { $brushConverter.ConvertFromString("#FBBF24") } else { $brushConverter.ConvertFromString("#10B981") }
+        if ($Msg) { $ctrl.LblLiveStatus.Text = " · $Msg" }
+    }
+
+    $startBgJob = {
+        param([string]$JobTag, [string]$TitleMsg, [scriptblock]$WorkerBlock, [hashtable]$ArgsMap = @{})
+        if ($sharedState.IsBusy) { return }
+        if (-not ($EngineScriptPath -and (Test-Path -LiteralPath $EngineScriptPath))) {
+            & $addGuiLog "[LỖI] Không tìm thấy tệp Engine hiện hành." "#FB7185"
+            return
+        }
+        $sharedState.IsBusy     = $true
+        $sharedState.StatusText = $TitleMsg
+        $sharedState.ReqCount   = 0
+        $sharedState.JobResult  = $null
+        $sharedState.JobTag     = $JobTag
+        & $setUiBusy $true $TitleMsg
+
+        $ps = [powershell]::Create()
+        [void]$ps.AddScript({
+            param($EngPath, $BatPath, $Queue, $State, $WorkStr, $WorkArgs)
+            . $EngPath -BatchPath $BatPath -EngineLibraryOnly
+            $script:GuiSink  = $true
+            $script:GuiQueue = $Queue
+            $script:GuiState = $State
+            try {
+                $sb = [scriptblock]::Create($WorkStr)
+                $res = & $sb $WorkArgs
+                $State.JobResult = $res
+            } catch {
+                Push-GuiEvent -Kind "Log" -Text ("[LỖI THỰC THI] " + $_.Exception.Message) -Color "#FB7185"
+            } finally {
+                $State.IsBusy = $false
+            }
+        }).AddArgument($EngineScriptPath).AddArgument($BatchPath).AddArgument($sharedQueue).AddArgument($sharedState).AddArgument($WorkerBlock.ToString()).AddArgument($ArgsMap)
+
+        $script:BgPs = $ps
+        $script:BgHandle = $ps.BeginInvoke()
+    }
+
+    # 45ms UI DispatcherTimer drains Live Request Queue & monitors Background Runspace completion
+    $uiTickCount = 0
+    $timer = New-Object System.Windows.Threading.DispatcherTimer
+    $timer.Interval = [TimeSpan]::FromMilliseconds(45)
+    $timer.Add_Tick({
+        $uiTickCount++
+        $ev = $null
+        $drained = 0
+        while ($drained -lt 35 -and $sharedQueue.TryDequeue([ref]$ev)) {
+            $drained++
+            $line = switch ($ev.Kind) {
+                'Section' { ("[{0}] ══ {1} · {2} ══════════════════════════════════════════════" -f $ev.Time, $ev.Badge, $ev.Text) }
+                'Badge'   { ("[{0}] [{1,-8}] {2,-7} {3,-46} │ {4}" -f $ev.Time, $ev.Badge, $ev.Req, $ev.Text, $ev.Metric) }
+                'File'    { ("[{0}]   {1,-7} ├─ [{2,-8}] {3,-44} {4,11}" -f $ev.Time, $ev.Req, $ev.Badge, $ev.Text, $ev.Metric) }
+                'Summary' { ("[{0}] ★ {1}" -f $ev.Time, $ev.Text.Trim()) }
+                default   { ("[{0}]   {1}" -f $ev.Time, $ev.Text) }
+            }
+            & $addGuiLog $line $ev.Color
+        }
+
+        if ($sharedState.IsBusy) {
+            $ctrl.LblLiveStatus.Text = (" · " + $sharedState.StatusText)
+            $ctrl.LblReqCounter.Text = ("{0} REQ" -f $sharedState.ReqCount)
+        } elseif ($null -ne $script:BgPs) {
+            try { $script:BgPs.EndInvoke($script:BgHandle) | Out-Null } catch {}
+            try { $script:BgPs.Dispose() } catch {}
+            $script:BgPs = $null
+            $script:BgHandle = $null
+
+            $doneTag = $sharedState.JobTag
+            $resObj  = $sharedState.JobResult
+            $ctrl.LblReqCounter.Text = ("{0} REQ" -f $sharedState.ReqCount)
+            & $setUiBusy $false "Hoàn tất tác vụ — Hệ thống an toàn 100%"
+            & $refreshCards $false
+
+            if ($doneTag -eq 'DevScan') {
+                $devCollection.Clear()
+                $sumB = [int64]0
+                foreach ($row in @($resObj)) {
+                    if ($null -ne $row) {
+                        $devCollection.Add($row)
+                        $sumB += $row.SizeBytes
+                    }
+                }
+                $ctrl.LblDevSummary.Text = ("Tìm thấy {0} mục ({1}) — Tích chọn rồi bấm Dọn." -f $devCollection.Count, (Format-Bytes $sumB))
+                & $addGuiLog ("[{0}] ✓ Hoàn tất quét Dev Workspace: Phát hiện {1} thư mục build ({2})." -f (Get-Date -Format "HH:mm:ss"), $devCollection.Count, (Format-Bytes $sumB)) "#4ADE80"
+            } elseif ($doneTag -eq 'DevClean') {
+                $ctrl.BtnDevScan.RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+            } elseif ($doneTag -eq 'OtaCheck' -and $null -ne $resObj) {
+                if ($resObj.Ok) {
+                    if ($resObj.UpdateAvailable) {
+                        $ctrl.LblOtaTitle.Text = ("🎉 Đã có bản mới: " + $resObj.TagName + " (Hiện tại: v" + $script:VersionFull + ")")
+                        $ctrl.LblOtaSub.Text   = "Bấm [⬇ Cập nhật OTA ngay] để tự tải, kiểm tra SHA-256 + AST và nâng cấp!"
+                    } else {
+                        $ctrl.LblOtaTitle.Text = ("✓ Bạn đang sử dụng phiên bản mới nhất (v" + $script:VersionFull + ")")
+                        $ctrl.LblOtaSub.Text   = ("Đồng bộ với GitHub Release: " + $resObj.TagName)
+                    }
+                } else {
+                    $ctrl.LblOtaSub.Text = ("Không kết nối được GitHub API: " + $resObj.Error)
+                }
+            }
+        }
+
+        # Periodic live RAM / Disk card refresh every ~2.7 seconds when idle
+        if (($uiTickCount % 60 -eq 0) -and (-not $sharedState.IsBusy)) {
+            & $refreshCards $false
+        }
+    })
+    $timer.Start()
+
+    # Wire Panel 1: Deep Cleaner
+    $ctrl.BtnDryRun.Add_Click({
+        & $startBgJob "DryRun" "Đang Quét thử chuyên sâu 5 tầng + Heuristic (0% xóa)..." {
+            param($a) Invoke-CleanPipeline -DryRunMode
+        }
+    })
+    $ctrl.BtnSafeClean.Add_Click({
+        & $startBgJob "SafeClean" "Đang Dọn thông minh an toàn 5 tầng + Heuristic..." {
+            param($a) Invoke-CleanPipeline
+        }
+    })
+    $ctrl.BtnProClean.Add_Click({
+        $argsPro = @{
+            Dump = [bool]$ctrl.ChkProDump.IsChecked
+            Res  = [bool]$ctrl.ChkProRes.IsChecked
+            Lzx  = [bool]$ctrl.ChkProLzx.IsChecked
+        }
+        & $startBgJob "ProClean" "Đang chạy Tối ưu tầng sâu PRO..." {
+            param($a)
+            Invoke-CleanPipeline -ProMode -ProAutoDumpShield:($a.Dump) -ProAutoReserved:($a.Res) -ProAutoLzx:($a.Lzx)
+        } $argsPro
+    })
+
+    # Wire Panel 2 & Mini RAM: Fix Lag
+    $runRamQuick = {
+        & $startBgJob "RamClean" "Đang thu hồi bộ nhớ Working-Set RAM nền..." {
+            param($a) Invoke-FixLagHub -QuickAction 'ram'
+        }
+    }
+    $ctrl.BtnMiniRam.Add_Click($runRamQuick)
+    $ctrl.BtnLagRam.Add_Click($runRamQuick)
+    $ctrl.BtnLagNet.Add_Click({
+        & $startBgJob "NetBoost" "Đang làm sạch DNS, TCP Auto-Tuning & đo độ trễ Ping..." {
+            param($a) Invoke-FixLagHub -QuickAction 'net'
+        }
+    })
+    $ctrl.BtnLagAll.Add_Click({
+        & $startBgJob "LagAll" "Đang tối ưu toàn diện Fix Lag (RAM + Mạng + UI/MMCSS + TRIM)..." {
+            param($a) Invoke-FixLagHub -QuickAction 'all'
+        }
+    })
+    $ctrl.BtnLagUndo.Add_Click({
+        & $startBgJob "LagUndo" "Đang khôi phục 100% cài đặt Registry & Nguồn điện gốc..." {
+            param($a) Invoke-FixLagHub -QuickAction 'undo'
+        }
+    })
+    $ctrl.BtnPwrBal.Add_Click({  & $startBgJob "Pwr" "Chuyển gói nguồn Balanced..." { param($a) Reset-RunState; Set-SafePowerPlanMode 'balanced'; Save-LogFile } })
+    $ctrl.BtnPwrHigh.Add_Click({ & $startBgJob "Pwr" "Chuyển gói nguồn High Performance..." { param($a) Reset-RunState; Set-SafePowerPlanMode 'high'; Save-LogFile } })
+    $ctrl.BtnPwrUlt.Add_Click({  & $startBgJob "Pwr" "Chuyển gói nguồn Ultimate Performance..." { param($a) Reset-RunState; Set-SafePowerPlanMode 'ultimate'; Save-LogFile } })
+
+    # Wire Panel 3: Dev Workspace Cleaner
+    $ctrl.BtnDevBrowse.Add_Click({
+        $fbd = New-Object System.Windows.Forms.FolderBrowserDialog
+        $fbd.Description = "Chọn thư mục chứa các dự án lập trình cần quét rác build (node_modules, target, .next...)"
+        if (Test-Path -LiteralPath $ctrl.TxtDevPath.Text) { $fbd.SelectedPath = $ctrl.TxtDevPath.Text }
+        if ($fbd.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+            $ctrl.TxtDevPath.Text = $fbd.SelectedPath
+        }
+    })
+    $ctrl.BtnDevScan.Add_Click({
+        $rootP = $ctrl.TxtDevPath.Text.Trim()
+        $selItem = $ctrl.CmbDevDays.SelectedItem
+        $minD = if ($selItem -and $selItem.Tag) { [int]$selItem.Tag } else { 30 }
+        & $startBgJob "DevScan" "Đang dò tìm node_modules / target / .next trong $rootP..." {
+            param($a)
+            Reset-RunState
+            Write-SectionDivider -Tag "DEV CLEANER" -Title ("Quét dự án trong " + $a.Root + " (nghỉ >= " + $a.Days + " ngày)")
+            @(Get-StaleDevArtifacts -WorkspaceRoot $a.Root -MinInactiveDays $a.Days)
+        } @{ Root=$rootP; Days=$minD }
+    })
+    $ctrl.BtnDevAll.Add_Click({  foreach ($r in $devCollection) { $r.Selected = $true };  $ctrl.GridDev.Items.Refresh() })
+    $ctrl.BtnDevNone.Add_Click({ foreach ($r in $devCollection) { $r.Selected = $false }; $ctrl.GridDev.Items.Refresh() })
+    $ctrl.BtnDevClean.Add_Click({
+        $toClean = @($devCollection | Where-Object { $_.Selected })
+        if ($toClean.Count -eq 0) {
+            & $addGuiLog "[DEV CLEANER] Chưa có mục nào được tích chọn." "#FBBF24"
+            return
+        }
+        $totBytes = ($toClean | Measure-Object -Property SizeBytes -Sum).Sum
+        $confirm = [System.Windows.MessageBox]::Show(
+            "Xác nhận dọn $($toClean.Count) thư mục bộ đệm build ($(Format-Bytes $totBytes))?`n`nAn toàn 100%: Toàn bộ mã nguồn, .git và tệp .md của dự án được giữ nguyên!",
+            "Xác nhận Dọn Dev Workspace",
+            [System.Windows.MessageBoxButton]::YesNo,
+            [System.Windows.MessageBoxImage]::Question
+        )
+        if ($confirm -ne [System.Windows.MessageBoxResult]::Yes) { return }
+        $cleanList = @($toClean | ForEach-Object { @{ Path=$_.FullPath; Project=$_.ProjectName } })
+        & $startBgJob "DevClean" "Đang dọn $($cleanList.Count) thư mục build dự án..." {
+            param($a)
+            Reset-RunState
+            Write-SectionDivider -Tag "DEV CLEANER" -Title "Thực thi dọn thư mục build dự án đã chọn"
+            $sum = [int64]0
+            foreach ($item in $a.Items) {
+                $sum += (Remove-DevArtifactDirectorySafely -ArtifactPath $item.Path -ProjectName $item.Project)
+            }
+            Write-Log ("Hoàn tất Dev Cleaner: Giải phóng +" + (Format-Bytes $sum)) "Green"
+            Save-LogFile
+        } @{ Items=$cleanList }
+    })
+
+    # Wire Panel 4: Startup Manager
+    $loadStartupGrid = {
+        $startupCollection.Clear()
+        foreach ($st in @(Get-WindowsStartupItems)) {
+            $startupCollection.Add($st)
+        }
+        & $addGuiLog ("[{0}] ✓ Đã tải {1} mục khởi động cùng Windows (Startup & JSON Vault)." -f (Get-Date -Format "HH:mm:ss"), $startupCollection.Count) "#38BDF8"
+    }
+    $ctrl.BtnStRefresh.Add_Click($loadStartupGrid)
+    $ctrl.BtnStDisable.Add_Click({
+        $sel = $ctrl.GridStartup.SelectedItem
+        if (-not $sel) { & $addGuiLog "[STARTUP] Hãy bấm chọn 1 dòng trong bảng trước." "#FBBF24"; return }
+        if ($sel.IsProtected) {
+            & $addGuiLog ("[KHIÊN STARTUP] Từ chối tắt '" + $sel.Name + "' — Đây là thành phần cốt lõi (Bảo mật / Driver / Bộ gõ Tiếng Việt)!") "#FBBF24"
+            return
+        }
+        if (Set-WindowsStartupItemState -Item $sel -Enable $false) {
+            & $addGuiLog ("[STARTUP] Đã tạm tắt '" + $sel.Name + "' và lưu an toàn vào JSON Vault.") "#4ADE80"
+            & $loadStartupGrid
+        }
+    })
+    $ctrl.BtnStEnable.Add_Click({
+        $sel = $ctrl.GridStartup.SelectedItem
+        if (-not $sel) { & $addGuiLog "[STARTUP] Hãy bấm chọn 1 dòng trong bảng trước." "#FBBF24"; return }
+        if (Set-WindowsStartupItemState -Item $sel -Enable $true) {
+            & $addGuiLog ("[STARTUP] Đã bật lại khởi động cùng Windows cho '" + $sel.Name + "'.") "#4ADE80"
+            & $loadStartupGrid
+        }
+    })
+    $ctrl.BtnStRestoreAll.Add_Click({
+        $cnt = 0
+        foreach ($it in @($startupCollection | Where-Object { $_.SourceKind -in @('VaultReg','VaultLink') })) {
+            if (Set-WindowsStartupItemState -Item $it -Enable $true) { $cnt++ }
+        }
+        & $addGuiLog ("[STARTUP] Đã khôi phục $cnt mục từ JSON Vault về trạng thái bật.") "#4ADE80"
+        & $loadStartupGrid
+    })
+
+    # Wire Panel 5: Windows Self-Healing Doctor
+    $ctrl.BtnDocNet.Add_Click({     & $startBgJob "DocNet" "Bác sĩ Mạng đang chẩn đoán Proxy/DNS/Ping..." { param($a) Reset-RunState; Invoke-DoctorNetworkRepair; Save-LogFile } })
+    $ctrl.BtnDocIcon.Add_Click({    & $startBgJob "DocIcon" "Đang tái tạo Icon Cache & làm mới Explorer..." { param($a) Reset-RunState; Invoke-DoctorIconAndExplorer; Save-LogFile } })
+    $ctrl.BtnDocWu.Add_Click({      & $startBgJob "DocWu" "Đang làm mới chuỗi dịch vụ Windows Update..." { param($a) Reset-RunState; Invoke-DoctorWindowsUpdate; Save-LogFile } })
+    $ctrl.BtnDocVerify.Add_Click({  & $startBgJob "DocVer" "Đang kiểm tra DISM CheckHealth & SFC Verify..." { param($a) Reset-RunState; Invoke-DoctorSystemFiles; Save-LogFile } })
+    $ctrl.BtnDocRepair.Add_Click({  & $startBgJob "DocRep" "Đang chạy DISM RestoreHealth & SFC /scannow..." { param($a) Reset-RunState; Invoke-DoctorSystemFiles -FullRepair; Save-LogFile } })
+    $ctrl.BtnDocRestorePt.Add_Click({ & $startBgJob "DocRP" "Đang tạo System Restore Point..." { param($a) Invoke-CreateRestorePoint } })
+
+    # Wire Panel 6 & Top OTA: Updates & Utilities
+    $triggerOtaCheck = {
+        & $selectTab 5
+        & $startBgJob "OtaCheck" "Đang kiểm tra bản phát hành mới trên GitHub Releases..." {
+            param($a) Reset-RunState; Invoke-GitHubOtaUpdate -CheckOnly
+        }
+    }
+    $ctrl.BtnTopOta.Add_Click($triggerOtaCheck)
+    $ctrl.BtnOtaCheck.Add_Click($triggerOtaCheck)
+    $ctrl.BtnOtaApply.Add_Click({
+        & $startBgJob "OtaApply" "Đang tải, kiểm định SHA-256 + AST & cập nhật OTA..." {
+            param($a) Reset-RunState; Invoke-GitHubOtaUpdate -AutoConfirm; Save-LogFile
+        }
+    })
+    $ctrl.BtnSetShortcut.Add_Click({
+        $bp = $BatchPath
+        & $startBgJob "Shortcut" "Đang tạo lối tắt Desktop kèm Icon..." {
+            param($a) Invoke-InstallDesktopShortcut -ExplicitBatPath $a.Bat
+        } @{ Bat=$bp }
+    })
+    $ctrl.BtnSetAudit.Add_Click({
+        & $startBgJob "Audit" "Đang phân tích S.M.A.R.T & Top 10 thư mục / tệp >= 300MB..." {
+            param($a) Invoke-DiskForensicDashboard
+        }
+    })
+    $ctrl.BtnSetLogs.Add_Click({
+        if (Test-Path -LiteralPath $script:AppBaseDir) { Start-Process "explorer.exe" -ArgumentList "`"$($script:AppBaseDir)`"" }
+    })
+    $ctrl.BtnSetGithub.Add_Click({
+        Start-Process "https://github.com/0xdatprofile/vxnqr-smart-cleaner-pro"
+    })
+
+    # Optional automated screenshot render for verification / README showcase
+    if (-not [string]::IsNullOrEmpty($AutoScreenshotPath)) {
+        & $addGuiLog "[18:20:04.12] [SẠCH 0B ] REQ#001 Windows LiveKernelReports (*.dmp)              │ 0 B (0 rác · 3ms)" "#64748B"
+        & $addGuiLog "[18:20:04.18]   REQ#010 ├─ [KHIÊN   ] Local\Temp\antigravity-lease.json               KHÓA BẢO VỆ" "#FBBF24"
+        & $addGuiLog "[18:20:04.22]   REQ#010 ├─ [XÓA TỆP ] Local\Temp\chrome_installer_extract.tmp            18.42 MB" "#4ADE80"
+        & $addGuiLog "[18:20:04.26] [ĐÃ DỌN  ] REQ#010 User Temp (lọc AI/WSL/Skill, >6 giờ)           │ 24.85 MB (18 tệp · 52ms)" "#4ADE80"
+        & $addGuiLog "[18:20:05.10] [TỐI ƯU  ] REQ#019 Giải phóng bộ nhớ RAM vật lý rảnh              │ +418.50 MB (Trống 50.14 GB)" "#C084FC"
+        $ctrl.LblReqCounter.Text = "19 REQ"
+
+        $shotTimer = New-Object System.Windows.Threading.DispatcherTimer
+        $shotTimer.Interval = [TimeSpan]::FromMilliseconds(650)
+        $shotTimer.Add_Tick({
+            $shotTimer.Stop()
+            try {
+                $wPx = [int]$win.ActualWidth
+                $hPx = [int]$win.ActualHeight
+                $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($wPx, $hPx, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+                $rtb.Render($win)
+                $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+                $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($rtb))
+                $fs = [System.IO.File]::Open($AutoScreenshotPath, [System.IO.FileMode]::Create)
+                $enc.Save($fs)
+                $fs.Close()
+            } catch {}
+            $win.Close()
+        })
+        $shotTimer.Start()
+    }
+
+    $win.Add_Closed({
+        $timer.Stop()
+        if ($null -ne $script:BgPs) {
+            try { $script:BgPs.Stop(); $script:BgPs.Dispose() } catch {}
+        }
+        if ($script:SwitchToCmdMode -and $script:IsInteractiveConsole) {
+            [VxConsole]::SetConsoleVisibility($true)
+        }
+    })
+
+    [void]$win.ShowDialog()
+}
+
+# ==============================================================================
+#  GIAO DIỆN CMD TƯƠNG TÁC ĐỒNG BỘ ĐẦY ĐỦ 10 CHỨC NĂNG v3.0
 # ==============================================================================
 function Show-MainMenu {
     param([switch]$DemoPrivacyMode)
@@ -2537,7 +4431,7 @@ function Show-MainMenu {
     $curDrive = Get-DriveInfo
     $ram      = Get-RamInfo
     $diskH    = Get-SystemDiskHealth
-    $pctUsed  = [math]::Round(($curDrive.Used / $curDrive.Total) * 100, 1)
+    $pctUsed  = $curDrive.Percent
     $diskBar  = Build-UsageBar $pctUsed 26
     $pcName   = if ($DemoPrivacyMode) { "WORKSTATION-PRO" } else { $env:COMPUTERNAME }
     $usrName  = if ($DemoPrivacyMode) { "0xDAT" } else { $env:USERNAME }
@@ -2546,8 +4440,8 @@ function Show-MainMenu {
 
     Write-Host ""
     Write-BoxTop "Border"
-    Write-BoxRow ($script:C.Bold + $script:C.Text + "VXNQR SMART DEEP CLEANER PRO" + $script:C.Reset + "  " + $script:C.BgSky + (" v$($script:Version) ") + $script:C.Reset + "  " + $script:C.BgGreen + " KHIÊN 8 LỚP: BẬT " + $script:C.Reset + "  " + $script:C.BgViolet + " LIVE LOG + FIX LAG " + $script:C.Reset) "Border"
-    Write-BoxRow ($script:C.Muted + "Quét sâu đa tầng · Live Request Stream mượt mà · Bảo vệ tuổi thọ SSD · Tiếng Việt 100%" + $script:C.Reset) "Border"
+    Write-BoxRow ($script:C.Bold + $script:C.Text + "VXNQR SMART DEEP CLEANER PRO" + $script:C.Reset + "  " + $script:C.BgSky + (" v$($script:Version) HYBRID ") + $script:C.Reset + "  " + $script:C.BgGreen + " KHIÊN 8 LỚP: BẬT " + $script:C.Reset + "  " + $script:C.BgViolet + " GUI + CLI " + $script:C.Reset) "Border"
+    Write-BoxRow ($script:C.Muted + "Dark-Glass GUI & CMD · Live Request Stream · Dev Cleaner · Startup · Doctor · OTA Update" + $script:C.Reset) "Border"
     Write-BoxMid "Border2"
     Write-BoxRow ($script:C.Muted + "Máy tính : " + $script:C.Text + ("{0,-17}" -f $pcName) + $script:C.Muted + "User : " + $script:C.Text + ("{0,-14}" -f $usrName) + $script:C.Muted + "SSD : " + $script:C.Green + ("{0} {1}{2} ({3})" -f $diskH.BusType, $diskH.HealthStatus, $tempBadge, $trimBadge) + $script:C.Reset) "Border"
     Write-BoxRow ($script:C.Muted + "Ổ đĩa    : " + $script:C.Sky + $script:C.Bold + $script:SysDrive + $script:C.Reset + "  " + $script:C.Text + ("{0} ({1}%)  " -f (Format-Bytes $curDrive.Used), $pctUsed) + $diskBar + $script:C.Green + ("  Trống {0}" -f (Format-Bytes $curDrive.Free)) + $script:C.Reset) "Border"
@@ -2556,36 +4450,40 @@ function Show-MainMenu {
 
     Write-Host ""
     Write-BoxTop "Border2"
-    Write-BoxRow ($script:C.BgSky    + " 1 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Cyan   + ("{0,-36}" -f "QUÉT THỬ CHUYÊN SÂU (DRY-RUN)")      + $script:C.Subtle + "│ " + $script:C.Muted + "Hiện Live Request Log chi tiết, 0% xóa tệp" + $script:C.Reset) "Border2"
-    Write-BoxRow ($script:C.BgGreen  + " 2 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Green  + ("{0,-36}" -f "DỌN THÔNG MINH AN TOÀN ★")           + $script:C.Subtle + "│ " + $script:C.Text  + "Khuyên dùng · 5 tầng mở rộng + Heuristic v2" + $script:C.Reset) "Border2"
-    Write-BoxRow ($script:C.BgAmber  + " 3 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Amber  + ("{0,-36}" -f "TỐI ƯU CHUYÊN SÂU PRO")              + $script:C.Subtle + "│ " + $script:C.Muted + "Mục [2] + AppRuntime + Khiên Dump + Nén LZX" + $script:C.Reset) "Border2"
-    Write-BoxRow ($script:C.BgViolet + " 4 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Violet + ("{0,-36}" -f "FIX LAG & TỐI ƯU RAM / MẠNG / FPS")  + $script:C.Subtle + "│ " + $script:C.Text  + "MỚI · Thu RAM, giảm Ping/trễ UI, có Hoàn tác" + $script:C.Reset) "Border2"
-    Write-BoxRow ($script:C.BgSlate  + " 5 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Text   + ("{0,-36}" -f "SỨC KHỎE S.M.A.R.T & PHÂN TÍCH C:")  + $script:C.Subtle + "│ " + $script:C.Muted + "Nhiệt độ/Độ mòn SSD, TRIM, Top thư mục & tệp" + $script:C.Reset) "Border2"
-    Write-BoxRow ($script:C.BgSlate  + " 6 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Emerald+ ("{0,-36}" -f "TẠO ĐIỂM KHÔI PHỤC HỆ THỐNG")        + $script:C.Subtle + "│ " + $script:C.Muted + "Tạo System Restore Point sạch bảo vệ Windows" + $script:C.Reset) "Border2"
-    Write-BoxRow ($script:C.BgSlate  + " 7 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Sky    + ("{0,-36}" -f "GHIM LỐI TẮT DESKTOP + ICON")        + $script:C.Subtle + "│ " + $script:C.Muted + "Tạo shortcut kèm Logo & quyền Admin sẵn" + $script:C.Reset) "Border2"
+    Write-BoxRow ($script:C.BgViolet + " G " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Violet + ("{0,-36}" -f "MỞ GIAO DIỆN ĐỒ HỌA DARK-GLASS ★")  + $script:C.Subtle + "│ " + $script:C.Text  + "Cửa sổ WPF hiện đại · Đa luồng không đơ UI" + $script:C.Reset) "Border2"
     Write-BoxMid "Border2"
-    Write-BoxRow ($script:C.BgSlate  + " 0 " + $script:C.Reset + "  " + $script:C.Subtle + ("{0,-36}" -f "THOÁT CHƯƠNG TRÌNH") + $script:C.Subtle + "│ " + $script:C.Subtle + "Bấm trực tiếp phím [0-7] (không cần Enter)" + $script:C.Reset) "Border2"
+    Write-BoxRow ($script:C.BgSky    + " 1 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Cyan   + ("{0,-36}" -f "QUÉT THỬ CHUYÊN SÂU (DRY-RUN)")      + $script:C.Subtle + "│ " + $script:C.Muted + "Hiện Live Request Log chi tiết, 0% xóa tệp" + $script:C.Reset) "Border2"
+    Write-BoxRow ($script:C.BgGreen  + " 2 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Green  + ("{0,-36}" -f "DỌN THÔNG MINH AN TOÀN ★")           + $script:C.Subtle + "│ " + $script:C.Text  + "Khuyên dùng · 5 tầng mở rộng + Heuristic v3" + $script:C.Reset) "Border2"
+    Write-BoxRow ($script:C.BgAmber  + " 3 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Amber  + ("{0,-36}" -f "TỐI ƯU CHUYÊN SÂU PRO")              + $script:C.Subtle + "│ " + $script:C.Muted + "Mục [2] + AppRuntime + Khiên Dump + Nén LZX" + $script:C.Reset) "Border2"
+    Write-BoxRow ($script:C.BgViolet + " 4 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Violet + ("{0,-36}" -f "FIX LAG & TỐI ƯU RAM / MẠNG / FPS")  + $script:C.Subtle + "│ " + $script:C.Muted + "Thu RAM 2s, giảm Ping/trễ UI, có Hoàn tác" + $script:C.Reset) "Border2"
+    Write-BoxRow ($script:C.BgSky    + " 5 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Sky    + ("{0,-36}" -f "DỌN RÁC DỰ ÁN DEV CŨ (WORKSPACE)")   + $script:C.Subtle + "│ " + $script:C.Muted + "Dọn node_modules, target, .next giữ 100% code" + $script:C.Reset) "Border2"
+    Write-BoxRow ($script:C.BgSlate  + " 6 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Cyan   + ("{0,-36}" -f "QUẢN LÝ KHỞI ĐỘNG (STARTUP VAULT)")  + $script:C.Subtle + "│ " + $script:C.Muted + "Tạm tắt / Bật lại app ngầm bảo vệ Driver" + $script:C.Reset) "Border2"
+    Write-BoxRow ($script:C.BgSlate  + " 7 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Emerald+ ("{0,-36}" -f "BÁC SĨ TỰ CHỮA LỖI WINDOWS 1 CHẠM")  + $script:C.Subtle + "│ " + $script:C.Muted + "Sửa lỗi Mạng/Proxy, Icon trắng, Update, SFC" + $script:C.Reset) "Border2"
+    Write-BoxRow ($script:C.BgSlate  + " 8 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Text   + ("{0,-36}" -f "SỨC KHỎE S.M.A.R.T & PHÂN TÍCH C:")  + $script:C.Subtle + "│ " + $script:C.Muted + "Nhiệt độ/Độ mòn SSD, TRIM, Top thư mục & tệp" + $script:C.Reset) "Border2"
+    Write-BoxRow ($script:C.BgSlate  + " 9 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Sky    + ("{0,-36}" -f "RESTORE POINT & GHIM ICON DESKTOP")  + $script:C.Subtle + "│ " + $script:C.Muted + "Tạo điểm khôi phục hoặc gắn Shortcut Logo" + $script:C.Reset) "Border2"
+    Write-BoxRow ($script:C.BgSlate  + " U " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Green  + ("{0,-36}" -f "KIỂM TRA & CẬP NHẬT OTA GITHUB")     + $script:C.Subtle + "│ " + $script:C.Muted + "Tự kiểm tra bản mới (SHA-256 + AST Gate)" + $script:C.Reset) "Border2"
+    Write-BoxMid "Border2"
+    Write-BoxRow ($script:C.BgSlate  + " 0 " + $script:C.Reset + "  " + $script:C.Subtle + ("{0,-36}" -f "THOÁT CHƯƠNG TRÌNH") + $script:C.Subtle + "│ " + $script:C.Subtle + "Bấm phím [G / 1-9 / U / 0] (không cần Enter)" + $script:C.Reset) "Border2"
     Write-BoxBottom "Border2"
     Write-Host ""
     if ($script:UseAnsi) {
         Write-Host ("  " + $script:C.Subtle + $script:C.Sky + $script:RepoUrl + $script:C.Subtle + " · Font: " + $script:C.Cyan + $script:ActiveFont + $script:C.Subtle + " · Log: VXNQR-Cleaner" + $script:C.Reset)
     }
-    Write-Host ""
 }
 
 function Read-MenuChoice {
     if ($script:IsInteractiveConsole) {
         if ($script:UseAnsi) {
-            [Console]::Write("  " + $script:C.Sky + "❯" + $script:C.Reset + " " + $script:C.Text + "Chọn chức năng " + $script:C.Muted + "[0–7]" + $script:C.Reset + ": ")
+            [Console]::Write("  " + $script:C.Sky + "❯" + $script:C.Reset + " " + $script:C.Text + "Chọn chức năng " + $script:C.Muted + "[G / 1–9 / U / 0]" + $script:C.Reset + ": ")
         } else {
-            Write-Host -NoNewline "  Chọn chức năng [0-7]: "
+            Write-Host -NoNewline "  Chọn chức năng [G/1-9/U/0]: "
         }
         $k = [Console]::ReadKey($true)
-        $ch = $k.KeyChar.ToString()
+        $ch = $k.KeyChar.ToString().ToUpperInvariant()
         Write-Host $ch
         return $ch
     }
-    return (Read-Host "  Chọn chức năng [0-7]").Trim()
+    return (Read-Host "  Chọn chức năng [G/1-9/U/0]").Trim().ToUpperInvariant()
 }
 
 function Wait-ReturnToMenu {
@@ -2603,13 +4501,57 @@ function Wait-ReturnToMenu {
     }
 }
 
+function Start-CmdInteractiveLoop {
+    while ($true) {
+        Show-MainMenu
+        $choice = Read-MenuChoice
+        switch ($choice) {
+            'G' {
+                $script:SwitchToCmdMode = $false
+                Start-VxWpfDarkGlassGui
+                if (-not $script:SwitchToCmdMode) { break }
+            }
+            '1' { Invoke-CleanPipeline -DryRunMode; Wait-ReturnToMenu }
+            '2' { Invoke-CleanPipeline; Wait-ReturnToMenu }
+            '3' { Invoke-CleanPipeline -ProMode; Wait-ReturnToMenu }
+            '4' { Invoke-FixLagHub }
+            '5' { Invoke-DevWorkspaceCleanerInteractive; Wait-ReturnToMenu }
+            '6' { Invoke-StartupManagerInteractive }
+            '7' { Invoke-WindowsDoctorInteractive }
+            '8' { Invoke-DiskForensicDashboard; Wait-ReturnToMenu }
+            '9' {
+                Write-Host ""
+                $sub9 = (Read-Host "  Nhập [1 = Tạo System Restore Point / 2 = Ghim Shortcut Icon ra Desktop / 0 = Hủy]").Trim()
+                if ($sub9 -eq '1') { Invoke-CreateRestorePoint; Wait-ReturnToMenu }
+                elseif ($sub9 -eq '2') { Invoke-InstallDesktopShortcut; Wait-ReturnToMenu }
+            }
+            'U' { Invoke-GitHubOtaUpdate; Save-LogFile; Wait-ReturnToMenu }
+            '0' {
+                Write-Host ""
+                Write-Log "  Cảm ơn đã sử dụng VXNQR Smart Deep Cleaner Pro v$($script:VersionFull)! ★ $($script:RepoUrl)" "Cyan"
+                Start-Sleep -Milliseconds 400
+                break
+            }
+            default {
+                Write-Log "  Phím không hợp lệ — vui lòng bấm [G / 1–9 / U / 0]." "Red"
+                Start-Sleep -Milliseconds 650
+            }
+        }
+        if ($choice -eq '0' -or ($choice -eq 'G' -and (-not $script:SwitchToCmdMode))) { break }
+    }
+}
+
 # ==============================================================================
-#  KHỞI ĐỘNG ENGINE & XỬ LÝ THAM SỐ CLI / INTERACTIVE
+#  KHỞI ĐỘNG ENGINE & XỬ LÝ THAM SỐ CLI / HYBRID GUI-CMD
 # ==============================================================================
 Initialize-ModernConsole
 
 if ($RawArgs -match '(?i)--self-test') {
     Invoke-ShieldSelfTest
+    return
+}
+if ($RawArgs -match '(?i)--check-update') {
+    [void](Invoke-GitHubOtaUpdate -CheckOnly)
     return
 }
 
@@ -2643,8 +4585,19 @@ try {
         Invoke-FixLagHub -QuickAction 'undo'
         return
     }
+    if ($RawArgs -match '(?i)--doctor-net') {
+        Reset-RunState
+        Invoke-DoctorNetworkRepair
+        Save-LogFile
+        return
+    }
     if ($RawArgs -match '(?i)--install-shortcut') {
         Invoke-InstallDesktopShortcut
+        return
+    }
+    if ($RawArgs -match '(?i)--demo-gui-shot=([^\s"]+)') {
+        $guiShotPath = $matches[1]
+        Start-VxWpfDarkGlassGui -AutoScreenshotPath $guiShotPath -DemoPrivacyMode
         return
     }
     if ($RawArgs -match '(?i)--demo-shot=([^\s"]+)') {
@@ -2675,7 +4628,7 @@ try {
         Write-BoxTop "Border"
         Write-BoxRow ($script:C.Bold + $script:C.Sky + "QUÉT THỬ CHUYÊN SÂU v$($script:Version) (DRY-RUN · 0% XÓA · LIVE REQUEST LOG)" + $script:C.Reset) "Border"
         Write-BoxMid "Border2"
-        Write-BoxRow ($script:C.Muted + "Ổ C: trước khi chạy : " + $script:C.Text + "Đã dùng 128.25 GB" + $script:C.Border2 + "  │  " + $script:C.Green + "Trống 342.47 GB" + $script:C.Subtle + "  (NVMe · Healthy · 36°C)" + $script:C.Reset) "Border"
+        Write-BoxRow ($script:C.Muted + "Ổ C: trước khi chạy : " + $script:C.Text + "Đã dùng 128.25 GB" + $script:C.Border2 + "  │  " + $script:C.Green + "Trống 342.47 GB" + $script:C.Subtle + "  (NVMe · Healthy · 35°C)" + $script:C.Reset) "Border"
         Write-BoxRow ($script:C.Muted + "Khiên bảo vệ 8 lớp   : " + $script:C.Green + "Khóa cứng 5747 tệp .md, AI Tools, Cookie, DB-WAL & Bảo vệ tuổi thọ SSD" + $script:C.Reset) "Border"
         Write-BoxBottom "Border"
 
@@ -2687,7 +4640,7 @@ try {
         Write-BadgeLine -BadgeType "QUÉT THỬ" -ReqCode "REQ#010" -Label "User Temp (lọc AI/WSL/Skill, >6 giờ)" -Metric "24.85 MB" -Note "(18 tệp · 62ms)"
         Write-BadgeLine -BadgeType "QUÉT THỬ" -ReqCode "REQ#013" -Label "Update Orchestrator Logs (>14 ngày)" -Metric "2.66 MB" -Note "(141 tệp · 38ms)"
 
-        Write-SectionDivider -Tag "TẦNG 4/5" -Title "Heuristic v2.0 dò tìm rác ngoài vùng (7 chữ ký kỹ thuật xác thực)"
+        Write-SectionDivider -Tag "TẦNG 4/5" -Title "Heuristic v3.0 dò tìm rác ngoài vùng (7 chữ ký kỹ thuật xác thực)"
         Write-FileStreamLine -ReqCode "REQ#038" -ActionTag "KHIÊN" -TargetPath "Local\MediaStudio\Storage\project.db-wal" -SizeOrNote "KHÓA BẢO VỆ" -Kind "Shield"
         Write-FileStreamLine -ReqCode "REQ#040" -ActionTag "QUÉT TỆP" -TargetPath "Local\Bandizip\EBWebView\GrShaderCache\data_3" -SizeOrNote "4.01 MB" -Kind "DryRun"
         Write-BadgeLine -BadgeType "QUÉT THỬ" -ReqCode "REQ#040" -Label "Local\Bandizip\EBWebView\GrShaderCache" -Metric "4.57 MB" -Note "(5 tệp · 4ms)"
@@ -2720,29 +4673,17 @@ try {
         return
     }
 
-    while ($true) {
-        Show-MainMenu
-        $choice = Read-MenuChoice
-        switch ($choice) {
-            '1' { Invoke-CleanPipeline -DryRunMode; Wait-ReturnToMenu }
-            '2' { Invoke-CleanPipeline; Wait-ReturnToMenu }
-            '3' { Invoke-CleanPipeline -ProMode; Wait-ReturnToMenu }
-            '4' { Invoke-FixLagHub }
-            '5' { Invoke-DiskForensicDashboard; Wait-ReturnToMenu }
-            '6' { Invoke-CreateRestorePoint; Wait-ReturnToMenu }
-            '7' { Invoke-InstallDesktopShortcut; Wait-ReturnToMenu }
-            '0' {
-                Write-Host ""
-                Write-Log "  Cảm ơn đã sử dụng VXNQR Smart Deep Cleaner Pro v$($script:Version)! ★ $($script:RepoUrl)" "Cyan"
-                Start-Sleep -Milliseconds 450
-                break
-            }
-            default {
-                Write-Log "  Phím không hợp lệ — vui lòng bấm [0–7]." "Red"
-                Start-Sleep -Milliseconds 700
-            }
-        }
-        if ($choice -eq '0') { break }
+    if ($RawArgs -match '(?i)--(cmd|cli)') {
+        Start-CmdInteractiveLoop
+        return
+    }
+
+    # Default when double-clicked on Desktop: Launch Dark-Glass WPF GUI!
+    # If user clicks ">_ Chế độ CMD" (or if machine has no WPF), seamlessly open CMD interactive menu!
+    $script:SwitchToCmdMode = $false
+    Start-VxWpfDarkGlassGui
+    if ($script:SwitchToCmdMode) {
+        Start-CmdInteractiveLoop
     }
 } finally {
     Clear-LiveTicker

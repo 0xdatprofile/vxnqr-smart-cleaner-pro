@@ -2,52 +2,47 @@
 
 Mọi thay đổi đáng chú ý của **VXNQR Smart Cleaner Pro** đều được ghi nhận tại đây.
 
+## [3.0.0] - 2026-12-07
+
+### Added
+- **[Phần 1] Giao diện Đồ họa Cửa sổ Dark-Glass WPF nhúng trực tiếp trong 1 tệp `.bat` (`Hybrid WPF Dark-Glass GUI`)**:
+  - Mở trực tiếp cửa sổ đồ họa Dark-Glass hiện đại khi nhấp đúp chuột (không cần cài `.exe`, không phụ thuộc thư viện ngoài), tích hợp nút chuyển tức thì **`>_ Chế độ CMD`** sang Menu Terminal TrueColor.
+  - Kiến trúc đa luồng **Background PowerShell Runspace + `ConcurrentQueue` + `DispatcherTimer (45ms)`** giúp giao diện luôn mượt 60fps, hiển thị trực tiếp luồng **Live Request Stream Console** và tự khóa chống bấm chồng tác vụ.
+  - Ba thẻ đo phần cứng thời gian thực trên đầu cửa sổ (`Ổ đĩa C:`, `RAM trực tiếp` tự làm mới + nút `⚡ Thu RAM`, và `Sức khỏe S.M.A.R.T SSD/NVMe`).
+- **[Phần 2] Chế độ `Dev & Creator Workspace Cleaner` (Dọn rác dự án cũ giữ 100% mã nguồn)**:
+  - Dò tìm thông minh `node_modules`, Rust `target`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.parcel-cache`, `.gradle`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache` có xác thực tệp manifest (`package.json`, `Cargo.toml`, `build.gradle`).
+  - Tính chính xác số ngày dự án không hoạt động theo thời điểm sửa mã nguồn cuối cùng, hỗ trợ bảng tích chọn từng dự án và tháo gỡ an toàn liên kết Junction (`pnpm`) mà không đi xuyên sang thư mục đích.
+- **[Phần 3] Trình Quản lý Khởi động cùng Windows (`Startup Impact Manager` kèm JSON Vault)**:
+  - Quét `HKCU/HKLM Run`, trạng thái `Task Manager StartupApproved` và `Startup Folder`, đánh giá mức tác động khởi động (`CAO / TRUNG BÌNH / THẤP`).
+  - Tự động khóa cứng bảo vệ (`🔒 BẢO VỆ`) cho Windows Defender, Driver Âm thanh/Đồ họa và bộ gõ Tiếng Việt (`UniKey` / `EVKey` / `ctfmon`).
+  - Lưu nguyên trạng mọi mục tạm tắt vào `startup-vault.json` & `startup-disabled-links` để bật lại 1 chạm bất kỳ lúc nào.
+- **[Phần 4] Bác sĩ Tự Chữa Lỗi Windows 1 Chạm (`Windows Self-Healing Doctor`)**:
+  - Tự phát hiện và gỡ **Proxy nội bộ chết (`127.0.0.1:PORT`)** gây mất mạng sau khi tắt VPN/Proxy (giữ nguyên nếu Proxy đang chạy thật), làm mới DNS/NetBIOS và kiểm tra kết nối HTTPS `1.1.1.1` / `8.8.8.8`.
+  - Chữa lỗi Icon trắng / đơ thanh Taskbar (tái tạo Icon Cache & khởi động lại sạch `explorer.exe`), sửa kẹt dịch vụ Windows Update (`cryptSvc / BITS / wuauserv`), và quét/vá tệp hệ thống (`DISM Health` + `SFC /scannow`).
+- **[Phần 5] Tự động Kiểm tra & Cập nhật Phiên bản Mới từ GitHub Releases (`1-Click OTA Update`)**:
+  - Truy vấn API GitHub Releases qua `TLS 1.2`, kiểm định 3 tầng bắt buộc trước khi cập nhật (**cấu trúc marker + mã băm `SHA-256` + `0` lỗi cú pháp PowerShell 5.1 AST**) và tự động sao lưu bản cũ.
+- **Tự động thu hồi tệp `.ps1` mồ côi** trong `%TEMP%` từ các phiên cũ bị đóng đột ngột qua nút `[X]`.
+- **Tham số CLI mới**: `--gui`, `--cmd` / `--cli`, `--check-update`, `--doctor-net`; mở rộng `--self-test` lên **37 kịch bản kiểm định an toàn**.
+
 ## [2.0.0] - 2026-12-07
 
 ### Added
-- **Live Request Stream Engine (`REQ#001` → `REQ#NNN`)**:
-  - Hiển thị luồng xử lý thời gian thực mượt mà ngay trên `cmd.exe` với dấu thời gian mili-giây (`HH:mm:ss.ff`), luồng tệp tiêu biểu (`[QUÉT TỆP]`, `[XÓA TỆP]`, `[KHIÊN]`, `[SẠCH 0B]`) và thanh trạng thái động giới hạn nhịp `55ms` không giật lag.
-  - Bổ sung bộ chạy tiến trình nền bất đồng bộ `Invoke-ExternalWithSpinner` cho `DISM`, `compact`, `go clean` và `pnpm store prune` — chống treo cửa sổ console tuyệt đối.
-- **Mô-đun mới `[4] Fix Lag & Tối ưu RAM / Mạng / FPS An toàn (Có Hoàn tác 1 chạm)`**:
-  - Tích hợp Win32 `psapi.dll!EmptyWorkingSet` + `GetForegroundWindow` giải phóng nhanh bộ nhớ Working-Set RAM nền mà không ảnh hưởng ứng dụng đang dùng.
-  - Tối ưu mạng không ngắt kết nối: `ipconfig /flushdns`, chặn cache DNS lỗi âm (`NegativeCacheTime=0`), chuẩn hóa `TCP Receive Auto-Tuning = normal`, mở khóa băng thông dự phòng QoS và đo trực tiếp độ trễ kết nối Cloudflare (`1.1.1.1:443`).
-  - Tối ưu độ trễ phản hồi UI & ưu tiên GPU/MMCSS chuẩn tài liệu Microsoft (`MenuShowDelay=8`, `SystemResponsiveness=10`, `MMCSS Tasks\Games`), tự động sao lưu bản gốc ra `registry-default-backup.json` và tích hợp phím **`[U]` Hoàn tác 100% về mặc định gốc**.
-  - Bộ chọn chế độ nguồn điện thông minh nhận diện Máy bàn (Desktop) vs Laptop (có Pin) và chống nhân bản trùng lặp GUID `Ultimate Performance`.
-- **Chẩn đoán sức khỏe phần cứng S.M.A.R.T NVMe/SSD & Bảo vệ tuổi thọ NAND (Lớp khiên thứ 8)**:
-  - Đọc trực tiếp model ổ đĩa hệ thống, chuẩn giao tiếp (`NVMe`/`SATA`), trạng thái S.M.A.R.T, nhiệt độ `°C`, độ mòn `Wear %`, số giờ chạy và trạng thái lệnh `TRIM`.
-  - Bổ sung **Global Single-Instance Mutex** chặn chạy chồng 2 cửa sổ và cơ chế tự nhường quyền khi `Windows Update` (`SetupHost`/`TiWorker`) hoặc `msiexec` đang cài đặt.
-  - Chế độ nén `WOF LZX` tự kiểm tra tỷ lệ nén hiện tại và **bỏ qua các thư mục SDK đã nén** để tránh ghi thừa lên SSD.
-- **Mở rộng độ sâu 5 Tầng quét & Bộ nhận diện Heuristic v2.0 (7 chữ ký)**:
-  - Thêm quét `SYSTEM Profile Temp` (x64/x86), `MoSetup`, `WindowsUpdate ETL`, `USOShared`, `Panther`, `Defender Scan History` cũ, `.NET CLR UsageLogs` (x64/x86), `Intel Driver Cache`, `NV_Cache`, `D3DSCache` (tự bỏ qua khi đang mở game/3D), `Unreal CrashReportClient`, `vcpkg\archives`, `Gradle build-cache & daemon logs`.
-  - Thêm hỗ trợ trình duyệt & ứng dụng: `Opera GX`, `Yandex`, `Arc`, `Zen Browser`, `Waterfox`, `MS Teams` (New & Classic), `Slack`, `Zoom`, `Steam`, `Epic Games Launcher`, `OBS Studio` và `CapCut Logs` (khóa cứng bảo vệ `CapCut Projects` và `ZaloData`).
-  - Heuristic Tầng 4 quét thêm `AppData\LocalLow`, nhận diện **WebView2 nhúng (`EBWebView`)** và **Service Worker `CacheStorage`**.
-- **Tham số CLI mới**: `--ram-clean`, `--fix-lag-safe`, `--undo-tweaks`; cho phép chạy `--self-test` không cần hộp thoại UAC (mở rộng kiểm thử lên `25/25` đường dẫn khóa cứng + `6/6` đường dẫn rác hợp lệ).
-
-### Changed
-- Nâng cấp giao diện Menu chính lên 8 chức năng trực quan (`[0–7]`, khung `104 × 32`) hiển thị trực tiếp S.M.A.R.T SSD và mức sử dụng RAM ngay ở thẻ tiêu đề.
-- Mở rộng Khiên bảo vệ khóa cứng thêm `Windows\Prefetch`, `puppeteer`, `ms-playwright`, `Cypress\Cache`, `CapCut\User Data\Projects`, `ZaloData` và `Unattend.xml`.
+- **Live Request Stream Engine (`REQ#001` → `REQ#NNN`)** và bộ chạy tiến trình nền bất đồng bộ `Invoke-ExternalWithSpinner`.
+- **Mô-đun Fix Lag & Tối ưu RAM / Mạng / FPS An toàn** kèm sao lưu JSON gốc và Hoàn tác 1 chạm.
+- **Chẩn đoán S.M.A.R.T NVMe/SSD & Khiên bảo vệ thứ 8** (Global Mutex, Active Update Guard, tránh nén WOF LZX trùng lặp bảo vệ NAND SSD).
+- Mở rộng 5 tầng quét sâu & Heuristic 7 chữ ký (`EBWebView`, `Service Worker`).
 
 ## [1.2.0] - 2026-12-06
 
 ### Added
-- Thêm mục menu **`[6] Ghim lối tắt Desktop + Icon`** và tệp thiết lập 1-click `Create-Desktop-Shortcut.bat` tự gắn logo `assets/icon.ico` + cờ chạy quyền Administrator.
-- Thiết kế bộ nhận diện thương hiệu hoàn chỉnh: `assets/logo.png`, `assets/logo.svg`, `assets/icon.ico` (đa độ phân giải 16px–256px) và `assets/banner.png`.
-- Bổ sung bộ tài liệu đầy đủ: `README.md`, `docs/SETUP-WINDOWS.md`, `docs/SAFETY-ARCHITECTURE.md` và quy trình kiểm thử tự động GitHub Actions (`.github/workflows/ci.yml`).
-- Thêm hỗ trợ dọn an toàn `PHP Composer\cache` và `Windows\INetCache` (> 24h) ở Tầng 2.
-- Thêm bảo vệ khóa cứng theo đuôi `.sqlite`, `.sqlite3`, `.db` ở Lớp 1 của Khiên bảo vệ.
-
-### Changed
-- Làm sạch hoàn toàn dữ liệu kiểm thử mẫu trong `--self-test` để sẵn sàng phát hành mã nguồn mở công khai.
-- Thay `exit 0` bằng `return` cho các cờ CLI (`--self-test`, `--dry-run`, `--audit`, `--auto-safe`) đảm bảo khối `finally` luôn xóa sạch tệp tạm `.ps1` (`0` tệp sót lại).
+- Thêm mục tạo lối tắt Desktop gắn Icon Logo, bộ nhận diện thương hiệu, tài liệu đầy đủ và GitHub Actions Windows CI.
 
 ## [1.1.0] - 2026-12-06
 
 ### Added
-- Tích hợp Win32 Console Engine (`SetCurrentConsoleFontEx`, `SetConsoleOutputCP(65001)`, `ENABLE_VIRTUAL_TERMINAL_PROCESSING`) tự ép cửa sổ `conhost.exe` chuyển từ Raster Font sang TrueType `Cascadia Mono` / `Consolas` / `Lucida Console`, khắc phục triệt để 100% lỗi vỡ dấu tiếng Việt.
-- Thiết kế lại toàn bộ giao diện **24-bit TrueColor ANSI**: thẻ bo góc tròn tự căn lề, thanh tiến trình dung lượng ổ đĩa đổi màu theo ngưỡng, huy hiệu trạng thái và chọn menu 1 phím không cần Enter.
+- Win32 Console Engine tự ép font TrueType Unicode `Cascadia Mono` / `Consolas` chuẩn Tiếng Việt 100% & giao diện TrueColor ANSI.
 
 ## [1.0.0] - 2026-12-06
 
 ### Added
-- Phát hành bản đầu tiên dạng 1 tệp `.bat` độc lập không phụ thuộc ngoài.
-- Pipeline dọn rác 5 tầng + Bộ quét Heuristic rác ngoài vùng (Tầng 4) + Khiên bảo vệ cứng 7 lớp.
+- Phát hành bản đầu tiên dạng 1 tệp `.bat` độc lập với 5 tầng dọn rác & Khiên bảo vệ 7 lớp.
