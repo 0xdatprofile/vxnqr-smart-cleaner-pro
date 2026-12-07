@@ -17,8 +17,6 @@
 [![Safety CI](https://github.com/0xdatprofile/vxnqr-smart-cleaner-pro/actions/workflows/ci.yml/badge.svg)](https://github.com/0xdatprofile/vxnqr-smart-cleaner-pro/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-A855F7?style=for-the-badge)](LICENSE)
 
-[![Featured on Chợ Dev](https://chodev.pro/api/badges/vxnqr-smart-cleaner-pro?theme=light)](https://chodev.pro/p/vxnqr-smart-cleaner-pro?utm_source=chodev_badge&utm_medium=readme&utm_campaign=featured_on_chodev&ref=badge-vxnqr-smart-cleaner-pro)
-
 [Cài đặt nhanh](#-cài-đặt--chạy-nhanh-30-giây) · [5 Đột phá ở v3.0](#-5-đột-phá-lớn-trong-phiên-bản-v30) · [Tính năng chuyên sâu](#-hệ-sinh-thái-tính-năng-toàn-diện) · [Khiên bảo vệ 8 lớp](#-khiên-bảo-vệ-cứng-8-lớp--bảo-vệ-tuổi-thọ-ssd) · [Hướng dẫn Windows](docs/SETUP-WINDOWS.md) · [Kiến trúc an toàn](docs/SAFETY-ARCHITECTURE.md)
 
 </div>
@@ -169,5 +167,5 @@ VXNQR-Smart-Cleaner-Pro.bat --doctor-net
   Built with precision by <a href="https://0xdat.dev/"><strong>Nguyen Ngoc Dat (0xDAT)</strong></a> ·
   <a href="https://github.com/0xdatprofile">GitHub</a> ·
   <a href="https://t.me/mktsup9">Telegram</a> ·
-  <a href="LICENSE">MIT License</a>
+  <a href="LICENSE">MIT License</a><a href="https://chodev.pro/p/vxnqr-smart-cleaner-pro?utm_source=chodev_badge&utm_medium=readme&utm_campaign=featured_on_chodev&ref=badge-vxnqr-smart-cleaner-pro"><picture><source media="(prefers-color-scheme: dark)" srcset="https://chodev.pro/api/badges/vxnqr-smart-cleaner-pro?theme=dark"><img src="https://chodev.pro/api/badges/vxnqr-smart-cleaner-pro?theme=light" width="1" height="1" alt="Featured on Chợ Dev"></picture></a>
 </div>
