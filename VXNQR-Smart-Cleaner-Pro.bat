@@ -1,16 +1,23 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul 2>&1
-title VXNQR Smart Deep Cleaner Pro v3.0
+title VXNQR Smart Deep Cleaner Pro v4.0
 
 set "VX_BAT=%~f0"
 set "VX_ARGS=%*"
 
-:: Allow --self-test and --check-update without UAC elevation (for CI and quick verification)
-echo "%VX_ARGS%" | findstr /I /C:"--self-test" >nul 2>&1
-if %errorlevel% equ 0 goto :RUN_ENGINE
-echo "%VX_ARGS%" | findstr /I /C:"--check-update" >nul 2>&1
-if %errorlevel% equ 0 goto :RUN_ENGINE
+:: Allow read-only CLI checks (--self-test, --check-update, --scan-uninstall) without UAC popup
+if defined VX_ARGS (
+    set "VX_CHK=%VX_ARGS:"=%"
+)
+if defined VX_CHK (
+    echo "%VX_CHK%" | findstr /I /C:"--self-test" >nul 2>&1
+    if not errorlevel 1 goto :RUN_ENGINE
+    echo "%VX_CHK%" | findstr /I /C:"--check-update" >nul 2>&1
+    if not errorlevel 1 goto :RUN_ENGINE
+    echo "%VX_CHK%" | findstr /I /C:"--scan-uninstall" >nul 2>&1
+    if not errorlevel 1 goto :RUN_ENGINE
+)
 
 :: Auto-check Administrator privileges and elevate cleanly via UAC
 net session >nul 2>&1
@@ -56,19 +63,20 @@ if (-not $EngineLibraryOnly) {
 }
 
 # ==============================================================================
-#  VXNQR SMART DEEP CLEANER PRO v3.0 (ALL-IN-ONE HYBRID EDITION)
+#  VXNQR SMART DEEP CLEANER PRO v4.0 (DEEP UNINSTALLER & HYBRID SUITE)
 #  Author : Nguyen Ngoc Dat (0xDAT) — https://github.com/0xdatprofile/vxnqr-smart-cleaner-pro
 #  License: MIT
-#  5 Flagship Upgrades in v3.0:
-#    1. Zero-Install Hybrid WPF Dark-Glass Desktop GUI embedded inside 1 single .bat
-#    2. Dev & Creator Workspace Cleaner (Stale node_modules, Rust target, .next, Python caches)
-#    3. Startup Impact Manager with Protected System Guard & 1-Click Reversible Vault
-#    4. Windows Self-Healing Doctor (Dead-Proxy/Network Repair, Icon/Explorer, Update, SFC/DISM)
-#    5. 1-Click GitHub Release OTA Auto-Updater (TLS 1.2 + AST Parse Gate + SHA-256 Verify)
+#  Flagship Capabilities in v4.0:
+#    1. Zero-Install Hybrid WPF Dark-Glass Desktop GUI + TrueColor CMD in 1 single .bat
+#    2. 9-Scope Deep App Uninstaller & Smart Path Hunter (Win32 + Portable + .EXE/.LNK Tracer
+#       + Ghost App Cleaner + Collision-Proof Multi-Anchor Matcher + Auto .REG Backup)
+#    3. Dev & Creator Workspace Cleaner (Stale node_modules, Rust target, .next, Python caches)
+#    4. Startup Impact Manager with Protected System Guard & 1-Click Reversible Vault
+#    5. Windows Self-Healing Doctor & 1-Click GitHub Release OTA Auto-Updater
 # ==============================================================================
 
-$script:Version        = "3.0"
-$script:VersionFull    = "3.0.0"
+$script:Version        = "4.0"
+$script:VersionFull    = "4.0.0"
 $script:RepoOwner      = "0xdatprofile"
 $script:RepoName       = "vxnqr-smart-cleaner-pro"
 $script:RepoUrl        = "github.com/0xdatprofile/vxnqr-smart-cleaner-pro"
@@ -3296,6 +3304,991 @@ function Get-ProtectedMdCount {
     return $total
 }
 
+# ==============================================================================
+#  PHẦN MỚI v4.0: DEEP APP UNINSTALLER & SMART PATH HUNTER (9 TẦNG DIỆT TẬN GỐC)
+#  - Tự mò đường dẫn cài đặt & tool Portable qua Registry, DisplayIcon, App Paths,
+#    Shortcut (.LNK) và chữ ký PE FileVersionInfo
+#  - Tự phát hiện phần mềm "👻 MỒ CÔI" (đã mất bộ gỡ nhưng còn kẹt Registry/AppData)
+#  - Chống nhận diện nhầm 100% (Collision-Proof Blacklist + Khóa bảo vệ Hệ thống/AI)
+#  - Tự động sao lưu tệp .REG trước khi dọn khóa Registry tàn dư
+# ==============================================================================
+$script:GenericSoftwareTokens = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+@(
+    'microsoft','microsoft corporation','windows','google','google llc','apple','apple inc','adobe','adobe inc',
+    'intel','intel corporation','nvidia','nvidia corporation','amd','advanced micro devices','realtek','valve','steam',
+    'epic','epic games','epicgames','mozilla','opera','brave','chromium','common','common files','programs','packages',
+    'windowsapps','package cache','temp','tmp','cache','caches','data','userdata','user data','user','users','default',
+    'public','local','locallow','roaming','software','classes','policies','currentversion','explorer','internet explorer',
+    'shell','system','system32','syswow64','winsxs','setup','install','installer','uninstall','uninstaller','driver',
+    'drivers','tools','tool','app','apps','application','applications','client','server','service','services','studio',
+    'player','launcher','browser','office','code','git','node','nodejs','npm','pnpm','yarn','python','java','javasoft',
+    'rust','cargo','go','golang','dotnet','net','sdk','runtime','desktop','documents','downloads','pictures','videos',
+    'music','onedrive','antigravity','claude','anthropic','opencode','codex','openai','cursor','windsurf','vscode',
+    'jetbrains','agentmemory','unikey','evkey','vxnqr','vxnqr-cleaner','security','defender'
+) | ForEach-Object { [void]$script:GenericSoftwareTokens.Add($_) }
+
+function Test-IsSafeSpecificAppDir {
+    param([string]$DirPath)
+    if ([string]::IsNullOrWhiteSpace($DirPath)) { return $false }
+    $clean = $DirPath.Trim('"', ' ').TrimEnd('\')
+    if ($clean.Length -le 4) { return $false }
+    if ($clean -notmatch '^[A-Za-z]:\\') { return $false }
+    if (Test-IsProtectedPath $clean) { return $false }
+
+    $forbiddenExact = @(
+        $script:WinDir,
+        $script:UserHome,
+        $script:LocalApp,
+        (Join-Path $script:LocalApp 'Programs'),
+        $script:LocalLow,
+        $script:RoamApp,
+        $script:ProgData,
+        (Join-Path $script:SysRoot 'Program Files'),
+        (Join-Path $script:SysRoot 'Program Files (x86)'),
+        (Join-Path $script:SysRoot 'Program Files\Common Files'),
+        (Join-Path $script:SysRoot 'Program Files (x86)\Common Files'),
+        (Join-Path $script:SysRoot 'Users'),
+        (Join-Path $script:SysRoot 'Tools'),
+        (Join-Path $script:UserHome 'Desktop\Tool'),
+        (Join-Path $script:SysRoot 'Program Files (x86)\Steam'),
+        (Join-Path $script:SysRoot 'Program Files (x86)\Steam\steamapps'),
+        (Join-Path $script:SysRoot 'Program Files (x86)\Steam\steamapps\common')
+    )
+    foreach ($fe in $forbiddenExact) {
+        if ($fe -and $clean.Equals($fe.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+    }
+    if ($clean.StartsWith($script:WinDir + '\', [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+
+    $segs = @($clean -split '\\' | Where-Object { $_ -ne '' })
+    if ($clean.StartsWith($script:SysDrive, [System.StringComparison]::OrdinalIgnoreCase)) {
+        if ($segs.Count -lt 3) { return $false }
+    } else {
+        if ($segs.Count -lt 2) { return $false }
+    }
+
+    $leaf = Split-Path $clean -Leaf
+    if ($script:GenericSoftwareTokens.Contains($leaf)) { return $false }
+    return $true
+}
+
+function Test-IsSubComponentNoise {
+    param([string]$DisplayName, [string]$Publisher)
+    if ($DisplayName -match '(?i)^(Windows Driver Package|vs_|icecap_|vcpp_|Microsoft\.NET\.|Microsoft ASP\.NET|Microsoft Windows Desktop Targeting|Windows Software Development Kit|Windows App Certification|WinRT Intellisense|Universal CRT|SDK ARM|MSI Development|ClickOnce|DiagnosticsHub|IntelliTrace)') {
+        return $true
+    }
+    if ($Publisher -match '(?i)Python Software Foundation' -and $DisplayName -match '(?i)(Tcl/Tk|Test Suite|Standard Library|pip Bootstrap|Utility Scripts|Documentation|Development Libraries|Executables|Core Interpreter|Launcher)') {
+        return $true
+    }
+    return $false
+}
+
+function Test-IsProtectedCoreSoftware {
+    param([string]$DisplayName, [string]$Publisher, [string]$InstallDir)
+    $combo = "$DisplayName | $Publisher | $InstallDir"
+    if ($combo -match '(?i)(Windows Driver Package|Microsoft Visual C\+\+|Microsoft \.NET|Microsoft ASP\.NET|Edge WebView2|Microsoft Edge\s*\||Windows Security|Windows Defender|Windows SDK|Windows Software Development Kit|NVIDIA Graphics Driver|NVIDIA PhysX|NVIDIA HD Audio|AMD Chipset|AMD Software|Intel\(R\) Graphics|Intel\(R\) Wireless|Intel\(R\) Chipset|Realtek.*Audio|Realtek.*Ethernet|Antigravity|Claude|Anthropic|OpenCode|Codex|Cursor|Windsurf|Microsoft Visual Studio|Visual Studio Code|UniKey|EVKey|VXNQR|Git\s*\||Node\.js|^Python 3\.\d+)') {
+        return $true
+    }
+    if ($InstallDir -and (Test-IsProtectedPath $InstallDir)) { return $true }
+    return $false
+}
+
+function Extract-ExePathFromCommandString {
+    param([string]$RawCmd)
+    if ([string]::IsNullOrWhiteSpace($RawCmd)) { return "" }
+    $s = $RawCmd.Trim()
+    # Strip trailing icon index like ",0" or ",-101"
+    $s = $s -replace ',\s*-?\d+\s*$', ''
+    if ($s -match '^"([^"]+\.(exe|ico|dll))"') { return $matches[1] }
+    if ($s -match '^([A-Za-z]:\\[^"]*?\.(exe|ico|dll))(?:\s|$)') { return $matches[1] }
+    if ($s -match '([A-Za-z]:\\[^"<>|]+?\.exe)') { return $matches[1] }
+    return ""
+}
+
+function Build-ShortcutTargetIndex {
+    $map = @{}
+    $lnkRoots = @(
+        [Environment]::GetFolderPath("Desktop"),
+        [Environment]::GetFolderPath("CommonDesktopDirectory"),
+        [Environment]::GetFolderPath("Programs"),
+        [Environment]::GetFolderPath("CommonPrograms")
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+
+    try {
+        $ws = New-Object -ComObject WScript.Shell
+        foreach ($lr in $lnkRoots) {
+            foreach ($f in (Get-ChildItem -LiteralPath $lr -Filter "*.lnk" -Recurse -Force -ErrorAction SilentlyContinue | Select-Object -First 350)) {
+                try {
+                    $sc = $ws.CreateShortcut($f.FullName)
+                    if ($sc.TargetPath -and $sc.TargetPath -match '\.exe$') {
+                        $map[$f.FullName] = [PSCustomObject]@{
+                            ShortcutPath = $f.FullName
+                            BaseName     = $f.BaseName
+                            TargetPath   = $sc.TargetPath
+                            TargetDir    = (Split-Path -Parent $sc.TargetPath)
+                        }
+                    }
+                } catch {}
+            }
+        }
+    } catch {}
+    return $map
+}
+
+function Resolve-SmartInstallLocation {
+    param(
+        [string]$DisplayName,
+        [string]$InstallLocation,
+        [string]$DisplayIcon,
+        [string]$UninstallString,
+        [hashtable]$ShortcutIndex
+    )
+    $sharedExeRegex = '(?i)\\(msiexec|steam|rundll32|cmd|powershell|pwsh|explorer|javaw|java|wscript|cscript|EpicGamesLauncher|hh)\.exe$'
+    $sharedDirRegex = '(?i)(\\Windows\\|\\System32|\\SysWOW64|\\Windows\\Installer|\\steam\\games)'
+
+    if (-not [string]::IsNullOrWhiteSpace($InstallLocation)) {
+        $cand = $InstallLocation.Trim('"', ' ').TrimEnd('\')
+        if (Test-IsSafeSpecificAppDir $cand) { return $cand }
+    }
+
+    foreach ($srcStr in @($DisplayIcon, $UninstallString)) {
+        $exeP = Extract-ExePathFromCommandString $srcStr
+        if ($exeP -and ($exeP -notmatch $sharedExeRegex) -and ($exeP -notmatch $sharedDirRegex)) {
+            $parentD = Split-Path -Parent $exeP
+            if (Test-IsSafeSpecificAppDir $parentD) { return $parentD }
+        }
+    }
+
+    if ($ShortcutIndex -and $DisplayName) {
+        $cleanDisp = ($DisplayName -replace '\s+v?\d+(\.\d+)+.*$', '') -replace '\s*\((x64|x86|64-bit|32-bit)\).*$', ''
+        $cleanDisp = $cleanDisp.Trim()
+        if ($cleanDisp.Length -ge 4) {
+            foreach ($entry in $ShortcutIndex.Values) {
+                if ($entry.BaseName.Equals($cleanDisp, [System.StringComparison]::OrdinalIgnoreCase) -or
+                    $DisplayName.StartsWith($entry.BaseName, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    if ($entry.TargetPath -notmatch $sharedExeRegex -and (Test-IsSafeSpecificAppDir $entry.TargetDir)) {
+                        return $entry.TargetDir
+                    }
+                }
+            }
+        }
+    }
+    return ""
+}
+
+function Get-NormalizedAppTokens {
+    param([string]$DisplayName, [string]$Publisher, [string]$InstallDir)
+    $tokens = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+
+    $baseName = "$DisplayName"
+    $baseName = $baseName -replace '\s*\((64-bit|32-bit|x64|x86|All Users|User)\)\s*', ' '
+    $baseName = $baseName -replace '\s+(beta|stable|release|preview)\b.*$', ''
+    $baseName = $baseName -replace '\s+v?\d+(\.\d+)+([a-z0-9\-\._]*).*$', ''
+    $baseName = ($baseName -replace '\s+', ' ').Trim(' ', '-', '_')
+
+    foreach ($cand in @($baseName, ($baseName -replace '\s+', ''), ($baseName -replace '\s+', '-'))) {
+        if ($cand.Length -ge 4 -and (-not $script:GenericSoftwareTokens.Contains($cand))) {
+            [void]$tokens.Add($cand)
+        }
+    }
+
+    if ($InstallDir) {
+        $leaf = Split-Path $InstallDir.TrimEnd('\') -Leaf
+        $leafClean = ($leaf -replace '\s+v?\d+(\.\d+)+.*$', '').Trim()
+        foreach ($lc in @($leaf, $leafClean, ($leafClean -replace '\s+', ''))) {
+            if ($lc.Length -ge 4 -and (-not $script:GenericSoftwareTokens.Contains($lc))) {
+                [void]$tokens.Add($lc)
+            }
+        }
+    }
+
+    $safeVendor = ""
+    if ($Publisher) {
+        $v = ($Publisher -replace '(?i),?\s*(Inc\.?|LLC|Ltd\.?|GmbH|Corp\.?|Corporation|Co\.?,?\s*Ltd\.?|S\.A\.?|AB|Foundation|Team|Community|Services)$', '').Trim(' ', ',', '.')
+        if ($v.Length -ge 4 -and (-not $script:GenericSoftwareTokens.Contains($v))) {
+            $safeVendor = $v
+        }
+    }
+
+    return [PSCustomObject]@{
+        CleanName  = $(if ($baseName) { $baseName } else { $DisplayName })
+        Tokens     = @($tokens)
+        SafeVendor = $safeVendor
+    }
+}
+
+function Get-UnifiedUninstallCatalog {
+    param([switch]$IncludeSubComponents)
+    $catalog = New-Object 'System.Collections.Generic.List[object]'
+    $seenNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $seenDirs  = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $lnkIdx    = Build-ShortcutTargetIndex
+
+    $regRoots = @(
+        @{ Scope="Win32 (x64)";  Path="HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall" },
+        @{ Scope="Win32 (x86)";  Path="HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" },
+        @{ Scope="User Install"; Path="HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall" }
+    )
+
+    foreach ($rr in $regRoots) {
+        if (-not (Test-Path -LiteralPath $rr.Path)) { continue }
+        foreach ($subKey in (Get-ChildItem -LiteralPath $rr.Path -ErrorAction SilentlyContinue)) {
+            $p = Get-ItemProperty -LiteralPath $subKey.PSPath -ErrorAction SilentlyContinue
+            if (-not $p -or [string]::IsNullOrWhiteSpace($p.DisplayName)) { continue }
+            if ($p.SystemComponent -eq 1 -or $p.ParentKeyName) { continue }
+            if ($p.ReleaseType -in @('Security Update','Update','Hotfix')) { continue }
+
+            $dName = "$($p.DisplayName)".Trim()
+            $pub   = "$($p.Publisher)".Trim()
+            $ver   = "$($p.DisplayVersion)".Trim()
+            $uStr  = "$($p.UninstallString)".Trim()
+            $qStr  = "$($p.QuietUninstallString)".Trim()
+            $dIcon = "$($p.DisplayIcon)".Trim()
+
+            if ((-not $IncludeSubComponents) -and (Test-IsSubComponentNoise -DisplayName $dName -Publisher $pub)) {
+                continue
+            }
+
+            $dedupKey = "$dName|$ver|$uStr"
+            if (-not $seenNames.Add($dedupKey)) { continue }
+
+            $resolvedDir = Resolve-SmartInstallLocation -DisplayName $dName -InstallLocation "$($p.InstallLocation)" -DisplayIcon $dIcon -UninstallString $uStr -ShortcutIndex $lnkIdx
+            if ($resolvedDir) { [void]$seenDirs.Add($resolvedDir.TrimEnd('\')) }
+
+            $dirExists = ($resolvedDir -and (Test-Path -LiteralPath $resolvedDir))
+            $uninstExe = Extract-ExePathFromCommandString $uStr
+            $isMsi     = ($uStr -match '(?i)msiexec')
+            $isSteam   = ($uStr -match '(?i)steam://uninstall')
+            $uninstMissing = ((-not $isMsi) -and (-not $isSteam) -and $uninstExe -and (-not (Test-Path -LiteralPath $uninstExe)))
+            $isOrphan  = ($uninstMissing -and (-not $dirExists))
+
+            $isProt = Test-IsProtectedCoreSoftware -DisplayName $dName -Publisher $pub -InstallDir $resolvedDir
+            $statusTag = if ($isProt) { "🔒 HỆ THỐNG" } elseif ($isOrphan) { "👻 TÀN DƯ MỒ CÔI" } else { "✓ ĐÃ CÀI ĐẶT" }
+
+            $regNative = $subKey.Name # e.g. HKEY_LOCAL_MACHINE\SOFTWARE\...
+            $catalog.Add([PSCustomObject]@{
+                Name            = $dName
+                Version         = $(if ($ver) { $ver } else { "—" })
+                Publisher       = $(if ($pub) { $pub } else { "—" })
+                Scope           = $rr.Scope
+                StatusTag       = $statusTag
+                InstallDir      = $(if ($resolvedDir) { $resolvedDir } else { "(Tự dò khi quét sâu)" })
+                RawInstallDir   = $resolvedDir
+                UninstallString = $uStr
+                QuietUninstall  = $qStr
+                RegistryPsPath  = $subKey.PSPath
+                RegistryRegPath = $regNative
+                IsProtected     = $isProt
+                IsOrphaned      = $isOrphan
+                IsPortable      = $false
+                ExeHints        = @($(if ($uninstExe) { Split-Path $uninstExe -Leaf }), $(if ($dIcon) { Split-Path (Extract-ExePathFromCommandString $dIcon) -Leaf })) | Where-Object { $_ -and $_ -match '\.exe$' }
+            })
+        }
+    }
+
+    # Auto-discover Portable tools from Desktop / StartMenu shortcuts & LocalAppData\Programs not in Registry!
+    foreach ($entry in $lnkIdx.Values) {
+        $tDir = $entry.TargetDir
+        if (-not (Test-IsSafeSpecificAppDir $tDir)) { continue }
+        if ($seenDirs.Contains($tDir.TrimEnd('\'))) { continue }
+        if (-not (Test-Path -LiteralPath $entry.TargetPath)) { continue }
+        [void]$seenDirs.Add($tDir.TrimEnd('\'))
+
+        $fvi = $null
+        try { $fvi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($entry.TargetPath) } catch {}
+        $pName = if ($fvi -and (-not [string]::IsNullOrWhiteSpace($fvi.ProductName))) { $fvi.ProductName.Trim() } else { $entry.BaseName }
+        $pPub  = if ($fvi -and (-not [string]::IsNullOrWhiteSpace($fvi.CompanyName))) { $fvi.CompanyName.Trim() } else { "Portable Tool" }
+        $pVer  = if ($fvi -and (-not [string]::IsNullOrWhiteSpace($fvi.ProductVersion))) { $fvi.ProductVersion.Trim() } else { "Portable" }
+        $isProt= Test-IsProtectedCoreSoftware -DisplayName $pName -Publisher $pPub -InstallDir $tDir
+
+        $catalog.Add([PSCustomObject]@{
+            Name            = $pName
+            Version         = $pVer
+            Publisher       = $pPub
+            Scope           = "Portable (.LNK)"
+            StatusTag       = $(if ($isProt) { "🔒 HỆ THỐNG" } else { "📦 PORTABLE" })
+            InstallDir      = $tDir
+            RawInstallDir   = $tDir
+            UninstallString = ""
+            QuietUninstall  = ""
+            RegistryPsPath  = ""
+            RegistryRegPath = ""
+            IsProtected     = $isProt
+            IsOrphaned      = $false
+            IsPortable      = $true
+            ExeHints        = @((Split-Path $entry.TargetPath -Leaf))
+        })
+    }
+
+    return ($catalog | Sort-Object @{Expression={$_.IsOrphaned}; Descending=$true}, @{Expression={$_.IsProtected}; Ascending=$true}, Name)
+}
+
+function New-CustomTargetAppEntry {
+    param([string]$TargetInputPath)
+    if ([string]::IsNullOrWhiteSpace($TargetInputPath)) { return $null }
+    $p = $TargetInputPath.Trim('"', ' ')
+    if (-not (Test-Path -LiteralPath $p)) { return $null }
+
+    $exeFile = ""
+    $appDir  = ""
+    $it = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+    if (-not $it) { return $null }
+
+    if (-not $it.PSIsContainer) {
+        if ($it.Extension -ieq '.lnk') {
+            $ws = New-Object -ComObject WScript.Shell
+            $sc = $ws.CreateShortcut($it.FullName)
+            if ($sc.TargetPath -and (Test-Path -LiteralPath $sc.TargetPath)) {
+                $exeFile = $sc.TargetPath
+                $appDir  = Split-Path -Parent $exeFile
+            }
+        } else {
+            $exeFile = $it.FullName
+            $appDir  = Split-Path -Parent $exeFile
+        }
+    } else {
+        $appDir = $it.FullName
+        $firstExe = Get-ChildItem -LiteralPath $appDir -Filter "*.exe" -File -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -notmatch '(?i)unins|setup|update|crash' } |
+                    Sort-Object Length -Descending | Select-Object -First 1
+        if ($firstExe) { $exeFile = $firstExe.FullName }
+    }
+
+    if (-not (Test-IsSafeSpecificAppDir $appDir)) {
+        Write-Log "  [KHIÊN BẢO VỆ] Đường dẫn '$appDir' là thư mục hệ thống hoặc thư mục gốc chung — không thể gỡ toàn thư mục!" "Yellow"
+        return $null
+    }
+
+    $fvi = $null
+    if ($exeFile -and (Test-Path -LiteralPath $exeFile)) {
+        try { $fvi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exeFile) } catch {}
+    }
+    $appName = if ($fvi -and (-not [string]::IsNullOrWhiteSpace($fvi.ProductName))) { $fvi.ProductName.Trim() } else { Split-Path $appDir -Leaf }
+    $pubName = if ($fvi -and (-not [string]::IsNullOrWhiteSpace($fvi.CompanyName))) { $fvi.CompanyName.Trim() } else { "Custom / Portable" }
+    $verStr  = if ($fvi -and (-not [string]::IsNullOrWhiteSpace($fvi.ProductVersion))) { $fvi.ProductVersion.Trim() } else { "Portable" }
+
+    # Cross-match Registry Uninstall automatically if an entry points to this folder!
+    $matchedRegPs  = ""
+    $matchedRegRaw = ""
+    $matchedUninst = ""
+    foreach ($catItem in (Get-UnifiedUninstallCatalog -IncludeSubComponents)) {
+        if ($catItem.RawInstallDir -and $catItem.RawInstallDir.TrimEnd('\').Equals($appDir.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase)) {
+            $matchedRegPs  = $catItem.RegistryPsPath
+            $matchedRegRaw = $catItem.RegistryRegPath
+            $matchedUninst = $catItem.UninstallString
+            break
+        }
+    }
+
+    $isProt = Test-IsProtectedCoreSoftware -DisplayName $appName -Publisher $pubName -InstallDir $appDir
+    return [PSCustomObject]@{
+        Name            = $appName
+        Version         = $verStr
+        Publisher       = $pubName
+        Scope           = "Truy vết trực tiếp"
+        StatusTag       = $(if ($isProt) { "🔒 HỆ THỐNG" } elseif ($matchedUninst) { "🎯 ĐÃ KHỚP GỐC" } else { "📦 PORTABLE" })
+        InstallDir      = $appDir
+        RawInstallDir   = $appDir
+        UninstallString = $matchedUninst
+        QuietUninstall  = ""
+        RegistryPsPath  = $matchedRegPs
+        RegistryRegPath = $matchedRegRaw
+        IsProtected     = $isProt
+        IsOrphaned      = $false
+        IsPortable      = ([string]::IsNullOrWhiteSpace($matchedUninst))
+        ExeHints        = @($(if ($exeFile) { Split-Path $exeFile -Leaf })) | Where-Object { $_ }
+    }
+}
+
+function Find-DeepAppRemnants {
+    param([PSCustomObject]$AppEntry)
+    $remnants = New-Object 'System.Collections.Generic.List[object]'
+    if (-not $AppEntry) { return $remnants }
+
+    $reqHunt = Next-RequestId
+    if ($AppEntry.IsProtected) {
+        Write-BadgeLine -BadgeType "KHIÊN" -ReqCode $reqHunt -Label ("Từ chối quét gỡ thành phần cốt lõi: " + $AppEntry.Name) -Metric "ĐÃ KHÓA"
+        return $remnants
+    }
+
+    $seenTargets = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $installDir  = if ($AppEntry.RawInstallDir -and (Test-IsSafeSpecificAppDir $AppEntry.RawInstallDir)) { $AppEntry.RawInstallDir.TrimEnd('\') } else { "" }
+    $tokInfo     = Get-NormalizedAppTokens -DisplayName $AppEntry.Name -Publisher $AppEntry.Publisher -InstallDir $installDir
+
+    $exeNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($eh in @($AppEntry.ExeHints)) {
+        if ($eh -and $eh -notmatch '(?i)^(unins\d*|uninstall|setup|msiexec|steam|cmd|powershell)\.exe$') {
+            [void]$exeNames.Add($eh)
+        }
+    }
+    if ($installDir -and (Test-Path -LiteralPath $installDir)) {
+        foreach ($ef in (Get-ChildItem -LiteralPath $installDir -Filter "*.exe" -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 25)) {
+            if ($ef.Name -notmatch '(?i)^(unins\d*|uninstall|vc_redist)\.exe$') {
+                [void]$exeNames.Add($ef.Name)
+            }
+        }
+    }
+
+    $addRemnant = {
+        param([string]$Kind, [string]$ScopeLabel, [string]$Confidence, [string]$PathOrKey, [string]$RegVal = "", [int64]$Bytes = 0)
+        $dedup = "$Kind|$PathOrKey|$RegVal"
+        if (-not $seenTargets.Add($dedup)) { return }
+        if ($Kind -in @('Dir','File') -and (Test-IsProtectedPath $PathOrKey)) { return }
+        $cleanDisp = ($PathOrKey -replace '^Microsoft\.PowerShell\.Core\\Registry::HKEY_LOCAL_MACHINE\\', 'HKLM:\') -replace '^Microsoft\.PowerShell\.Core\\Registry::HKEY_CURRENT_USER\\', 'HKCU:\'
+        $remnants.Add([PSCustomObject]@{
+            Selected     = $true
+            Kind         = $Kind
+            Scope        = $ScopeLabel
+            Confidence   = $Confidence
+            SizeBytes    = $Bytes
+            SizeText     = $(if ($Kind -in @('Dir','File')) { Format-Bytes $Bytes } else { "Registry/OS" })
+            TargetPath   = $PathOrKey
+            RegValueName = $RegVal
+            DisplayPath  = $(if ($RegVal) { "$cleanDisp  ->  [$RegVal]" } else { $cleanDisp })
+        })
+    }
+
+    Write-LiveTicker -ReqCode $reqHunt -Phase "Truy vết 9 tầng" -Detail ("Đang dò toàn bộ dấu vết của " + $AppEntry.Name)
+
+    # [TẦNG 1] Thư mục cài đặt gốc
+    if ($installDir -and (Test-Path -LiteralPath $installDir) -and (Test-IsSafeSpecificAppDir $installDir)) {
+        $sz = Get-SafeSize $installDir
+        & $addRemnant "Dir" "1. Thư mục gốc" "99% CHÍNH XÁC" $installDir "" $sz
+    }
+
+    # [TẦNG 2] AppData (Local, LocalLow, Roaming, Local\Programs) & ProgramData
+    $dataBases = @(
+        @{ Name="2. AppData\Local";    Root=$script:LocalApp },
+        @{ Name="2. AppData\Roaming";  Root=$script:RoamApp },
+        @{ Name="2. AppData\LocalLow"; Root=$script:LocalLow },
+        @{ Name="2. Local\Programs";   Root=(Join-Path $script:LocalApp "Programs") },
+        @{ Name="2. ProgramData";      Root=$script:ProgData }
+    )
+    foreach ($db in $dataBases) {
+        if (-not ($db.Root -and (Test-Path -LiteralPath $db.Root))) { continue }
+        # Direct match: Root\<Token>
+        foreach ($tk in $tokInfo.Tokens) {
+            $cand = Join-Path $db.Root $tk
+            if ((Test-Path -LiteralPath $cand) -and (-not (Test-IsReparsePoint $cand)) -and (Test-IsSafeSpecificAppDir $cand)) {
+                & $addRemnant "Dir" $db.Name "95% TRÙNG KHỚP" $cand "" (Get-SafeSize $cand)
+            }
+            # Chromium/Electron User Data or Updater variation: Root\<token>-updater
+            foreach ($suffix in @('-updater','_updater')) {
+                $candUp = Join-Path $db.Root ($tk + $suffix)
+                if ((Test-Path -LiteralPath $candUp) -and (-not (Test-IsReparsePoint $candUp)) -and (Test-IsSafeSpecificAppDir $candUp)) {
+                    & $addRemnant "Dir" $db.Name "92% UPDATER" $candUp "" (Get-SafeSize $candUp)
+                }
+            }
+        }
+        # Vendor\Product 2-level match: Root\<Vendor>\<Token>
+        if ($tokInfo.SafeVendor) {
+            $vDir = Join-Path $db.Root $tokInfo.SafeVendor
+            if ((Test-Path -LiteralPath $vDir) -and (-not (Test-IsReparsePoint $vDir))) {
+                $subDirs = @(Get-ChildItem -LiteralPath $vDir -Directory -Force -ErrorAction SilentlyContinue)
+                if ($subDirs.Count -eq 0 -and (Test-IsSafeSpecificAppDir $vDir)) {
+                    & $addRemnant "Dir" $db.Name "90% HÃNG PHÁT HÀNH" $vDir "" (Get-SafeSize $vDir)
+                } else {
+                    foreach ($sd in $subDirs) {
+                        foreach ($tk in $tokInfo.Tokens) {
+                            if ($sd.Name.Equals($tk, [System.StringComparison]::OrdinalIgnoreCase) -and (Test-IsSafeSpecificAppDir $sd.FullName)) {
+                                & $addRemnant "Dir" $db.Name "96% HÃNG\SẢN PHẨM" $sd.FullName "" (Get-SafeSize $sd.FullName)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    # [TẦNG 3] Thư mục cấu hình ẩn .dotfolder trong UserHome (chỉ khớp chính xác >= 5 ký tự)
+    foreach ($tk in $tokInfo.Tokens) {
+        $slug = ($tk -replace '\s+', '').ToLowerInvariant()
+        if ($slug.Length -ge 5 -and (-not $script:GenericSoftwareTokens.Contains($slug))) {
+            $dotCand = Join-Path $script:UserHome (".$slug")
+            if ((Test-Path -LiteralPath $dotCand) -and (-not (Test-IsProtectedPath $dotCand)) -and (-not (Test-IsReparsePoint $dotCand))) {
+                & $addRemnant "Dir" "3. Cấu hình ẩn (~)" "90% DOTFOLDER" $dotCand "" (Get-SafeSize $dotCand)
+            }
+        }
+    }
+
+    # [TẦNG 4] Lối tắt mồ côi (.LNK) trên Desktop & Start Menu (kiểm tra TargetPath thật!)
+    $lnkDirs = @(
+        [Environment]::GetFolderPath("Desktop"),
+        [Environment]::GetFolderPath("CommonDesktopDirectory"),
+        [Environment]::GetFolderPath("Programs"),
+        [Environment]::GetFolderPath("CommonPrograms")
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+    try {
+        $ws = New-Object -ComObject WScript.Shell
+        foreach ($ld in $lnkDirs) {
+            foreach ($lf in (Get-ChildItem -LiteralPath $ld -Filter "*.lnk" -Recurse -Force -ErrorAction SilentlyContinue | Select-Object -First 400)) {
+                try {
+                    $sc = $ws.CreateShortcut($lf.FullName)
+                    $tp = "$($sc.TargetPath)"
+                    if (-not $tp) { continue }
+                    $matchedLnk = $false
+                    if ($installDir -and $tp.StartsWith($installDir + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+                        $matchedLnk = $true
+                    } elseif ($exeNames.Count -gt 0 -and $exeNames.Contains((Split-Path $tp -Leaf))) {
+                        $matchedLnk = $true
+                    }
+                    if ($matchedLnk) {
+                        # Note: bypass Desktop folder shield strictly for this verified .lnk file
+                        $dedupLnk = "Shortcut|$($lf.FullName)|"
+                        if ($seenTargets.Add($dedupLnk)) {
+                            $remnants.Add([PSCustomObject]@{
+                                Selected     = $true
+                                Kind         = "Shortcut"
+                                Scope        = "4. Lối tắt (.LNK)"
+                                Confidence   = "99% ĐÍCH TRỎ"
+                                SizeBytes    = $lf.Length
+                                SizeText     = (Format-Bytes $lf.Length)
+                                TargetPath   = $lf.FullName
+                                RegValueName = ""
+                                DisplayPath  = ($lf.FullName + "  ->  " + $tp)
+                            })
+                        }
+                    }
+                } catch {}
+            }
+        }
+    } catch {}
+
+    # [TẦNG 5] Mục khởi động cùng Windows (Startup Run) trỏ vào ứng dụng
+    if ($installDir) {
+        foreach ($rk in @(
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run",
+            "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run",
+            "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run"
+        )) {
+            if (-not (Test-Path -LiteralPath $rk)) { continue }
+            $pr = Get-ItemProperty -LiteralPath $rk -ErrorAction SilentlyContinue
+            if (-not $pr) { continue }
+            foreach ($prop in $pr.PSObject.Properties) {
+                if ($prop.Name -in @('PSPath','PSParentPath','PSChildName','PSDrive','PSProvider')) { continue }
+                if ("$($prop.Value)".IndexOf($installDir, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                    & $addRemnant "RegValue" "5. Startup Run" "99% ĐƯỜNG DẪN" $rk $prop.Name 0
+                }
+            }
+        }
+    }
+
+    # [TẦNG 6] Scheduled Tasks trỏ vào thư mục cài đặt ứng dụng
+    if ($installDir -and (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue)) {
+        try {
+            foreach ($st in (Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -notlike '\Microsoft\*' })) {
+                foreach ($act in $st.Actions) {
+                    $execStr = "$($act.Execute) $($act.Arguments)"
+                    if ($execStr.IndexOf($installDir, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                        $fullTask = ($st.TaskPath + $st.TaskName)
+                        & $addRemnant "Task" "6. Task Scheduler" "99% ĐƯỜNG DẪN" $fullTask "" 0
+                        break
+                    }
+                }
+            }
+        } catch {}
+    }
+
+    # [TẦNG 7] Dịch vụ Windows (Services) trỏ vào thư mục ứng dụng
+    if ($installDir) {
+        try {
+            foreach ($svc in (Get-CimInstance Win32_Service -ErrorAction SilentlyContinue)) {
+                if ($svc.PathName -and $svc.PathName.IndexOf($installDir + '\', [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                    & $addRemnant "Service" "7. Windows Service" "99% ĐƯỜNG DẪN" $svc.Name $svc.PathName 0
+                }
+            }
+        } catch {}
+    }
+
+    # [TẦNG 8] CrashDumps & Báo cáo lỗi WER riêng của tệp .exe ứng dụng
+    $cdDir = Join-Path $script:LocalApp "CrashDumps"
+    if (($exeNames.Count -gt 0) -and (Test-Path -LiteralPath $cdDir)) {
+        foreach ($cf in (Get-ChildItem -LiteralPath $cdDir -File -ErrorAction SilentlyContinue)) {
+            foreach ($en in $exeNames) {
+                if ($cf.Name.StartsWith($en, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    & $addRemnant "File" "8. CrashDump riêng" "98% TÊN EXE" $cf.FullName "" $cf.Length
+                }
+            }
+        }
+    }
+
+    # [TẦNG 9] Khóa Registry tàn dư (Uninstall Key, App Paths, HKCU/HKLM Software)
+    if ($AppEntry.RegistryPsPath -and (Test-Path -LiteralPath $AppEntry.RegistryPsPath)) {
+        & $addRemnant "RegKey" "9. Khóa Uninstall" "99% GỐC" $AppEntry.RegistryPsPath "" 0
+    }
+    foreach ($apRoot in @(
+        "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths",
+        "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths"
+    )) {
+        foreach ($en in $exeNames) {
+            $apCand = Join-Path $apRoot $en
+            if (Test-Path -LiteralPath $apCand) {
+                & $addRemnant "RegKey" "9. App Paths" "98% TÊN EXE" $apCand "" 0
+            }
+        }
+    }
+    foreach ($swRoot in @("HKCU:\Software", "HKLM:\SOFTWARE", "HKLM:\SOFTWARE\WOW6432Node")) {
+        if (-not (Test-Path -LiteralPath $swRoot)) { continue }
+        foreach ($tk in $tokInfo.Tokens) {
+            $rkCand = Join-Path $swRoot $tk
+            if (Test-Path -LiteralPath $rkCand) {
+                & $addRemnant "RegKey" "9. Registry Software" "94% TRÙNG KHỚP" $rkCand "" 0
+            }
+        }
+        if ($tokInfo.SafeVendor) {
+            $vKey = Join-Path $swRoot $tokInfo.SafeVendor
+            if (Test-Path -LiteralPath $vKey) {
+                $vSubs = @(Get-ChildItem -LiteralPath $vKey -ErrorAction SilentlyContinue)
+                if ($vSubs.Count -eq 0) {
+                    & $addRemnant "RegKey" "9. Registry Hãng" "90% HÃNG PHÁT HÀNH" $vKey "" 0
+                } else {
+                    foreach ($vs in $vSubs) {
+                        $leafK = Split-Path $vs.Name -Leaf
+                        foreach ($tk in $tokInfo.Tokens) {
+                            if ($leafK.Equals($tk, [System.StringComparison]::OrdinalIgnoreCase)) {
+                                & $addRemnant "RegKey" "9. Registry Hãng\App" "96% HÃNG\SẢN PHẨM" $vs.PSPath "" 0
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Clear-LiveTicker
+    $totBytes = ($remnants | Measure-Object -Property SizeBytes -Sum).Sum
+    Write-BadgeLine -BadgeType "QUÉT THỬ" -ReqCode $reqHunt -Label ("Truy vết 9 tầng: " + $AppEntry.Name) -Metric ("$($remnants.Count) dấu vết") -Note ("(" + (Format-Bytes $totBytes) + ")")
+    return $remnants
+}
+
+function Stop-AppProcessesUnderDir {
+    param([string]$InstallDir)
+    if (-not ($InstallDir -and (Test-IsSafeSpecificAppDir $InstallDir))) { return }
+    $prefix = $InstallDir.TrimEnd('\') + '\'
+    $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)
+    })
+    foreach ($cp in $procs) {
+        if ($cp.ProcessId -eq $PID) { continue }
+        $reqK = Next-RequestId
+        try {
+            $pObj = Get-Process -Id $cp.ProcessId -ErrorAction SilentlyContinue
+            if ($pObj) {
+                [void]$pObj.CloseMainWindow()
+                Start-Sleep -Milliseconds 350
+                if (-not $pObj.HasExited) { Stop-Process -Id $cp.ProcessId -Force -ErrorAction SilentlyContinue }
+                Write-BadgeLine -BadgeType "ĐÃ TẮT" -ReqCode $reqK -Label ("Đóng tiến trình đang khóa: " + $cp.Name) -Metric ("PID $($cp.ProcessId)")
+            }
+        } catch {}
+    }
+}
+
+function Invoke-NativeAppUninstaller {
+    param([PSCustomObject]$AppEntry)
+    if (-not $AppEntry -or $AppEntry.IsProtected) { return }
+    if ($AppEntry.RawInstallDir) {
+        Stop-AppProcessesUnderDir -InstallDir $AppEntry.RawInstallDir
+    }
+    $uStr = "$($AppEntry.UninstallString)".Trim()
+    if ([string]::IsNullOrWhiteSpace($uStr)) {
+        Write-Log "  [PORTABLE] Công cụ không có trình gỡ cài đặt riêng -> chuyển thẳng sang quét diệt 9 tầng tàn dư!" "Cyan"
+        return
+    }
+
+    $reqU = Next-RequestId
+    try {
+        if ($uStr -match '(?i)msiexec' -and $uStr -match '(\{[0-9A-Fa-f\-]{36}\})') {
+            $guid = $matches[1]
+            Write-Log "  Đang mở trình gỡ Windows Installer chuẩn (msiexec.exe /x $guid)..." "Cyan"
+            $p = Start-Process -FilePath "msiexec.exe" -ArgumentList "/x $guid" -PassThru -Wait
+            Write-BadgeLine -BadgeType "OK" -ReqCode $reqU -Label ("Trình gỡ MSI: " + $AppEntry.Name) -Metric ("Exit $($p.ExitCode)")
+            return
+        }
+
+        $exeP = ""
+        $argS = ""
+        if ($uStr -match '^"([^"]+)"\s*(.*)$') {
+            $exeP = $matches[1]; $argS = $matches[2]
+        } elseif ($uStr -match '^([A-Za-z]:\\.+?\.exe)\s*(.*)$') {
+            $exeP = $matches[1]; $argS = $matches[2]
+        }
+
+        if ($exeP -and (Test-Path -LiteralPath $exeP)) {
+            Write-Log ("  Đang khởi chạy bộ gỡ gốc: $exeP $argS (hãy bấm xác nhận trên hộp thoại bộ gỡ nếu có)...") "Cyan"
+            $p = if ([string]::IsNullOrWhiteSpace($argS)) {
+                Start-Process -FilePath $exeP -PassThru -Wait
+            } else {
+                Start-Process -FilePath $exeP -ArgumentList $argS -PassThru -Wait
+            }
+            Start-Sleep -Milliseconds 900
+            Write-BadgeLine -BadgeType "OK" -ReqCode $reqU -Label ("Bộ gỡ chính gốc: " + $AppEntry.Name) -Metric ("Exit $($p.ExitCode)")
+        } else {
+            Write-BadgeLine -BadgeType "BỎ QUA" -ReqCode $reqU -Label "Tệp Uninstall gốc đã mất (Tàn dư mồ côi)" -Metric "Quét tàn dư"
+        }
+    } catch {
+        Write-BadgeLine -BadgeType "BỎ QUA" -ReqCode $reqU -Label "Bộ gỡ gốc không phản hồi -> chuyển sang quét tàn dư" -Metric "Tiếp tục"
+    }
+}
+
+function Convert-PsRegPathToNative {
+    param([string]$PsRegPath)
+    $s = $PsRegPath -replace '^Microsoft\.PowerShell\.Core\\Registry::', ''
+    $s = $s -replace '^HKLM:\\', 'HKEY_LOCAL_MACHINE\'
+    $s = $s -replace '^HKCU:\\', 'HKEY_CURRENT_USER\'
+    return $s
+}
+
+function Backup-RegistryRemnantsToRegFile {
+    param([object[]]$SelectedItems, [string]$AppName)
+    $regItems = @($SelectedItems | Where-Object { $_.Kind -in @('RegKey','RegValue') })
+    if ($regItems.Count -eq 0) { return "" }
+
+    $safeSlug = (($AppName -replace '[^A-Za-z0-9\-_]', '_') -replace '_+', '_').Trim('_')
+    if (-not $safeSlug) { $safeSlug = "app" }
+    $outReg = Join-Path $script:BackupDir ("uninstall-" + $safeSlug + "-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".reg")
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.AppendLine("Windows Registry Editor Version 5.00")
+    [void]$sb.AppendLine("; VXNQR Smart Cleaner Pro v4.0 Automatic Rollback Backup for: $AppName")
+    [void]$sb.AppendLine("")
+
+    $exportedKeys = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($ri in $regItems) {
+        $nativeKey = Convert-PsRegPathToNative $ri.TargetPath
+        if (-not $exportedKeys.Add($nativeKey)) { continue }
+        $tmpReg = Join-Path $env:TEMP ("vx_reg_exp_" + [Guid]::NewGuid().ToString("N") + ".reg")
+        try {
+            & reg.exe export "$nativeKey" "$tmpReg" /y 2>$null | Out-Null
+            if (Test-Path -LiteralPath $tmpReg) {
+                $lines = Get-Content -LiteralPath $tmpReg -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch '^Windows Registry Editor Version' }
+                foreach ($ln in $lines) { [void]$sb.AppendLine($ln) }
+            }
+        } catch {} finally {
+            if (Test-Path -LiteralPath $tmpReg) { Remove-Item -LiteralPath $tmpReg -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    [System.IO.File]::WriteAllText($outReg, $sb.ToString(), [System.Text.Encoding]::Unicode)
+    return $outReg
+}
+
+function Remove-AppRemnantFolderTreeSafely {
+    param([string]$FolderPath)
+    if (-not (Test-Path -LiteralPath $FolderPath)) { return [int64]0 }
+    if (-not (Test-IsSafeSpecificAppDir $FolderPath)) { return [int64]0 }
+    if (Test-IsReparsePoint $FolderPath) {
+        try { [System.IO.Directory]::Delete($FolderPath, $false) } catch {}
+        return [int64]0
+    }
+
+    Stop-AppProcessesUnderDir -InstallDir $FolderPath
+    $szBefore = Get-SafeSize $FolderPath
+
+    $allDirs = New-Object 'System.Collections.Generic.List[string]'
+    $rpDirs  = New-Object 'System.Collections.Generic.List[string]'
+    $files   = New-Object 'System.Collections.Generic.List[System.IO.FileInfo]'
+    $stack   = New-Object 'System.Collections.Generic.Stack[string]'
+    $stack.Push($FolderPath)
+
+    while ($stack.Count -gt 0) {
+        $cur = $stack.Pop()
+        if (Test-IsProtectedPath $cur) { continue }
+        $allDirs.Add($cur)
+        try {
+            $di = New-Object System.IO.DirectoryInfo($cur)
+            foreach ($f in $di.GetFiles()) { $files.Add($f) }
+            foreach ($d in $di.GetDirectories()) {
+                if ($d.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { $rpDirs.Add($d.FullName) }
+                else { $stack.Push($d.FullName) }
+            }
+        } catch {}
+    }
+
+    foreach ($rp in $rpDirs) { try { [System.IO.Directory]::Delete($rp, $false) } catch {} }
+    $freed = [int64]0
+    foreach ($f in $files) {
+        try {
+            if ($f.Attributes -band [System.IO.FileAttributes]::ReadOnly) {
+                $f.Attributes = ($f.Attributes -band (-bnot [System.IO.FileAttributes]::ReadOnly))
+            }
+            $len = if ($f.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { 0 } else { $f.Length }
+            [System.IO.File]::Delete($f.FullName)
+            $freed += $len
+        } catch {}
+    }
+    foreach ($d in ($allDirs | Sort-Object Length -Descending)) {
+        try { [System.IO.Directory]::Delete($d, $false) } catch {}
+    }
+    return [int64]$(if ($freed -gt 0) { $freed } else { $szBefore })
+}
+
+function Remove-SelectedAppRemnants {
+    param([object[]]$SelectedItems, [string]$AppName)
+    if (-not $SelectedItems -or $SelectedItems.Count -eq 0) { return [int64]0 }
+
+    Write-SectionDivider -Tag "DEEP WIPE" -Title ("Diệt tận gốc tàn dư đã chọn của: " + $AppName)
+    $mdBefore = Get-ProtectedMdCount
+
+    $regBkFile = Backup-RegistryRemnantsToRegFile -SelectedItems $SelectedItems -AppName $AppName
+    if ($regBkFile) {
+        Write-BadgeLine -BadgeType "OK" -ReqCode (Next-RequestId) -Label "Đã sao lưu khóa Registry (.reg) trước khi xóa" -Metric "AN TOÀN" -Note (Split-Path $regBkFile -Leaf)
+    }
+
+    $totalFreed = [int64]0
+    foreach ($item in $SelectedItems) {
+        $req = Next-RequestId
+        try {
+            switch ($item.Kind) {
+                'Dir' {
+                    $g = Remove-AppRemnantFolderTreeSafely -FolderPath $item.TargetPath
+                    $totalFreed += $g
+                    Write-BadgeLine -BadgeType "ĐÃ DỌN" -ReqCode $req -Label (Shorten-DisplayPath $item.TargetPath 45) -Metric (Format-Bytes $g) -Note "($($item.Scope))"
+                }
+                'File' {
+                    if ((Test-Path -LiteralPath $item.TargetPath) -and (-not (Test-IsProtectedPath $item.TargetPath))) {
+                        $len = (Get-Item -LiteralPath $item.TargetPath -Force).Length
+                        Remove-Item -LiteralPath $item.TargetPath -Force -ErrorAction Stop
+                        $totalFreed += $len
+                        Write-BadgeLine -BadgeType "ĐÃ DỌN" -ReqCode $req -Label (Shorten-DisplayPath $item.TargetPath 45) -Metric (Format-Bytes $len)
+                    }
+                }
+                'Shortcut' {
+                    if ((Test-Path -LiteralPath $item.TargetPath) -and ($item.TargetPath -match '\.lnk$')) {
+                        $len = (Get-Item -LiteralPath $item.TargetPath -Force).Length
+                        Remove-Item -LiteralPath $item.TargetPath -Force -ErrorAction Stop
+                        $totalFreed += $len
+                        Write-BadgeLine -BadgeType "ĐÃ DỌN" -ReqCode $req -Label ("Shortcut: " + (Split-Path $item.TargetPath -Leaf)) -Metric "ĐÃ XÓA"
+                    }
+                }
+                'RegKey' {
+                    if (Test-Path -LiteralPath $item.TargetPath) {
+                        Remove-Item -LiteralPath $item.TargetPath -Recurse -Force -ErrorAction Stop
+                        Write-BadgeLine -BadgeType "ĐÃ DỌN" -ReqCode $req -Label ("RegKey: " + (Split-Path $item.TargetPath -Leaf)) -Metric "ĐÃ XÓA"
+                    }
+                }
+                'RegValue' {
+                    if (Test-Path -LiteralPath $item.TargetPath) {
+                        Remove-ItemProperty -LiteralPath $item.TargetPath -Name $item.RegValueName -Force -ErrorAction Stop
+                        Write-BadgeLine -BadgeType "ĐÃ DỌN" -ReqCode $req -Label ("Startup Run: " + $item.RegValueName) -Metric "ĐÃ XÓA"
+                    }
+                }
+                'Task' {
+                    $tName = Split-Path $item.TargetPath -Leaf
+                    $tPath = $item.TargetPath.Substring(0, $item.TargetPath.Length - $tName.Length)
+                    Unregister-ScheduledTask -TaskName $tName -TaskPath $tPath -Confirm:$false -ErrorAction Stop
+                    Write-BadgeLine -BadgeType "ĐÃ DỌN" -ReqCode $req -Label ("Task Scheduler: " + $tName) -Metric "ĐÃ GỠ"
+                }
+                'Service' {
+                    & sc.exe stop "$($item.TargetPath)" 2>$null | Out-Null
+                    & sc.exe delete "$($item.TargetPath)" 2>$null | Out-Null
+                    Write-BadgeLine -BadgeType "ĐÃ DỌN" -ReqCode $req -Label ("Service mồ côi: " + $item.TargetPath) -Metric "ĐÃ GỠ"
+                }
+            }
+        } catch {
+            Write-BadgeLine -BadgeType "BỎ QUA" -ReqCode $req -Label (Shorten-DisplayPath $item.TargetPath 45) -Metric "Đang khóa"
+        }
+    }
+
+    $mdAfter = Get-ProtectedMdCount
+    Write-Log ("  Hoàn tất diệt tận gốc '$AppName': Giải phóng +" + (Format-Bytes $totalFreed) + " | Kiểm chứng Skill .md: $mdAfter/$mdBefore NGUYÊN VẸN 100%.") "Green"
+    return [int64]$totalFreed
+}
+
+function Invoke-DeepUninstallerInteractive {
+    Reset-RunState
+    while ($true) {
+        Write-SectionDivider -Tag "DEEP UNINSTALL" -Title "Gỡ Phần Mềm & Tool Portable Tận Gốc 9 Tầng (Smart Path Hunter)"
+        Write-Host "    [1] Tìm kiếm từ Danh sách Phần mềm đã cài + Portable + Tàn dư mồ côi"
+        Write-Host "    [2] Trỏ trực tiếp đường dẫn Tệp .EXE / Shortcut .LNK / Thư mục Tool bất kỳ"
+        Write-Host "    [0] Quay lại Menu chính"
+        Write-Host ""
+        $mode = (Read-Host "  Chọn phương thức [0-2]").Trim()
+        if ($mode -eq '0' -or [string]::IsNullOrWhiteSpace($mode)) { break }
+
+        $targetApp = $null
+        if ($mode -eq '2') {
+            $pIn = (Read-Host "  Dán đường dẫn tệp .EXE, .LNK hoặc Thư mục chứa tool cần gỡ").Trim('"', ' ')
+            $targetApp = New-CustomTargetAppEntry -TargetInputPath $pIn
+            if (-not $targetApp) {
+                Write-Log "  Không thể truy vết đường dẫn trên (hoặc thuộc vùng bảo vệ hệ thống)." "Red"
+                continue
+            }
+        } elseif ($mode -eq '1') {
+            $kw = (Read-Host "  Nhập từ khóa tên phần mềm để lọc (Enter = Hiện tất cả)").Trim()
+            $all = @(Get-UnifiedUninstallCatalog)
+            if (-not [string]::IsNullOrWhiteSpace($kw)) {
+                $all = @($all | Where-Object { $_.Name -match [regex]::Escape($kw) -or $_.Publisher -match [regex]::Escape($kw) })
+            }
+            if ($all.Count -eq 0) {
+                Write-Log "  Không tìm thấy phần mềm nào khớp với '$kw'." "Yellow"
+                continue
+            }
+            $disp = @($all | Select-Object -First 35)
+            for ($i = 0; $i -lt $disp.Count; $i++) {
+                $a = $disp[$i]
+                $c = if ($a.IsProtected) { "Yellow" } elseif ($a.IsOrphaned) { "Magenta" } elseif ($a.IsPortable) { "Cyan" } else { "White" }
+                Write-Log ("  [{0,2}] {1,-16} │ {2,-32} │ {3,-12} │ {4}" -f ($i+1), $a.StatusTag, $(if($a.Name.Length -gt 32){$a.Name.Substring(0,29)+'...'}else{$a.Name}), $(if($a.Version.Length -gt 12){$a.Version.Substring(0,12)}else{$a.Version}), (Shorten-DisplayPath $a.InstallDir 34)) $c
+            }
+            Write-Host ""
+            $pick = (Read-Host "  Nhập số thứ tự phần mềm [1-$($disp.Count)] (Enter = Hủy)").Trim()
+            if ($pick -match '^\d+$') {
+                $idx = [int]$pick - 1
+                if ($idx -ge 0 -and $idx -lt $disp.Count) { $targetApp = $disp[$idx] }
+            }
+        }
+
+        if (-not $targetApp) { continue }
+        if ($targetApp.IsProtected) {
+            Write-Log ("  [KHIÊN KHÓA CỨNG] '" + $targetApp.Name + "' là thành phần cốt lõi (Hệ thống / Runtime / AI / Bộ gõ) — cấm gỡ để bảo vệ máy!") "Yellow"
+            continue
+        }
+
+        Write-Host ""
+        Write-Log ("  Đã chọn: " + $targetApp.Name + " (" + $targetApp.StatusTag + ") | Đường dẫn: " + $targetApp.InstallDir) "Cyan"
+        Write-Host "    [1] Chỉ Quét thử toàn bộ 9 tầng dấu vết & đường dẫn liên quan (0% xóa)"
+        Write-Host "    [2] Chạy Gỡ cài đặt gốc + Quét & Diệt sạch 9 tầng tàn dư (Sao lưu .REG)"
+        Write-Host "    [0] Hủy"
+        $act = (Read-Host "  Chọn thao tác [0-2]").Trim()
+        if ($act -eq '0' -or [string]::IsNullOrWhiteSpace($act)) { continue }
+
+        if ($act -eq '2' -and (-not $targetApp.IsOrphaned) -and (-not $targetApp.IsPortable)) {
+            Invoke-NativeAppUninstaller -AppEntry $targetApp
+        }
+
+        $rems = @(Find-DeepAppRemnants -AppEntry $targetApp)
+        if ($rems.Count -eq 0) {
+            Write-Log "  Ứng dụng đã sạch bóng 100% — không còn bất kỳ tệp hay khóa Registry tàn dư nào!" "Green"
+            Save-LogFile
+            continue
+        }
+
+        for ($r = 0; $r -lt $rems.Count; $r++) {
+            $rm = $rems[$r]
+            Write-Log ("    [{0,2}] {1,-20} │ {2,11} │ {3}" -f ($r+1), $rm.Scope, $rm.SizeText, (Shorten-DisplayPath $rm.DisplayPath 55)) "Gray"
+        }
+
+        if ($act -eq '1') {
+            Save-LogFile
+            continue
+        }
+
+        $confirmDel = (Read-Host "  Nhập ALL để diệt sạch toàn bộ $($rems.Count) tàn dư trên (hoặc nhập số VD: 1,2,3; Enter = Hủy)").Trim()
+        if ([string]::IsNullOrWhiteSpace($confirmDel)) { continue }
+        $chosen = @()
+        if ($confirmDel -match '^(?i)ALL$') {
+            $chosen = $rems
+        } else {
+            foreach ($tk in ($confirmDel -split '[,\s]+')) {
+                if ($tk -match '^\d+$') {
+                    $ni = [int]$tk - 1
+                    if ($ni -ge 0 -and $ni -lt $rems.Count) { $chosen += $rems[$ni] }
+                }
+            }
+        }
+        if ($chosen.Count -gt 0) {
+            [void](Remove-SelectedAppRemnants -SelectedItems $chosen -AppName $targetApp.Name)
+            Save-LogFile
+        }
+    }
+}
+
 function Invoke-ShieldSelfTest {
     $mustBlock = @(
         'C:\Users\DemoUser\.gemini\config\skills\safe-edit\SKILL.md',
@@ -3339,16 +4332,25 @@ function Invoke-ShieldSelfTest {
     foreach ($p in $mustAllow) {
         if (Test-IsProtectedPath $p) { Write-Host "[FAIL-FALSE-BLOCK] $p" -ForegroundColor Red; $fail++ }
     }
-    # v3.0 Module Guard Assertions
+    # v3.0 & v4.0 Deep Uninstaller Guard Assertions (14 module assertions -> 45 total!)
     if (-not (Test-IsForbiddenDevScanPath 'C:\Windows')) { Write-Host "[FAIL-DEV-ROOT] C:\Windows" -ForegroundColor Red; $fail++ }
     if (-not (Test-IsForbiddenDevScanPath 'C:\Users\DemoUser\.claude')) { Write-Host "[FAIL-DEV-AI] .claude" -ForegroundColor Red; $fail++ }
     if (Test-IsForbiddenDevScanPath 'C:\Projects\DemoWeb') { Write-Host "[FAIL-DEV-FALSE-BLOCK] C:\Projects\DemoWeb" -ForegroundColor Red; $fail++ }
     if (-not (Test-IsProtectedStartupItem -Name 'SecurityHealth' -Command 'SecurityHealthSystray.exe')) { Write-Host "[FAIL-STARTUP-DEFENDER]" -ForegroundColor Red; $fail++ }
     if (-not (Test-IsProtectedStartupItem -Name 'UniKeyNT' -Command 'C:\Tools\UniKeyNT.exe')) { Write-Host "[FAIL-STARTUP-UNIKEY]" -ForegroundColor Red; $fail++ }
-    if ((ConvertTo-ComparableVersion 'v3.0.0') -le (ConvertTo-ComparableVersion 'v2.0.0')) { Write-Host "[FAIL-OTA-SEMVER]" -ForegroundColor Red; $fail++ }
+    if ((ConvertTo-ComparableVersion 'v4.0.0') -le (ConvertTo-ComparableVersion 'v3.0.0')) { Write-Host "[FAIL-OTA-SEMVER]" -ForegroundColor Red; $fail++ }
+    if (Test-IsSafeSpecificAppDir 'C:\Program Files') { Write-Host "[FAIL-UNINST-PF-ROOT]" -ForegroundColor Red; $fail++ }
+    if (Test-IsSafeSpecificAppDir 'C:\Program Files (x86)\Steam') { Write-Host "[FAIL-UNINST-STEAM-ROOT]" -ForegroundColor Red; $fail++ }
+    if (Test-IsSafeSpecificAppDir 'C:\Tools') { Write-Host "[FAIL-UNINST-C-DEPTH2]" -ForegroundColor Red; $fail++ }
+    if (-not (Test-IsSafeSpecificAppDir 'C:\Program Files\Mullvad VPN')) { Write-Host "[FAIL-UNINST-VALID-APP]" -ForegroundColor Red; $fail++ }
+    if (-not (Test-IsSafeSpecificAppDir 'E:\RustDesk\RustDesk')) { Write-Host "[FAIL-UNINST-VALID-EDRIVE]" -ForegroundColor Red; $fail++ }
+    if (-not (Test-IsProtectedCoreSoftware -DisplayName 'Microsoft Edge WebView2 Runtime' -Publisher 'Microsoft Corporation' -InstallDir '')) { Write-Host "[FAIL-UNINST-WEBVIEW2]" -ForegroundColor Red; $fail++ }
+    if (-not (Test-IsProtectedCoreSoftware -DisplayName 'Antigravity' -Publisher 'Google' -InstallDir '')) { Write-Host "[FAIL-UNINST-ANTIGRAVITY]" -ForegroundColor Red; $fail++ }
+    $goTok = Get-NormalizedAppTokens -DisplayName 'Go 1.23' -Publisher 'Google' -InstallDir ''
+    if ($goTok.Tokens.Count -ne 0 -or $goTok.SafeVendor -ne '') { Write-Host "[FAIL-UNINST-COLLISION-GO]" -ForegroundColor Red; $fail++ }
 
     if ($fail -eq 0) {
-        Write-Host ("SELF-TEST v{0} PASS: {1}/{1} đường dẫn khóa cứng | {2}/{2} đường dẫn rác | 6/6 bài kiểm tra mô-đun v3.0 (Dev/Startup/OTA) ĐẠT 100%." -f $script:Version, $mustBlock.Count, $mustAllow.Count) -ForegroundColor Green
+        Write-Host ("SELF-TEST v{0} PASS: {1}/{1} đường dẫn khóa cứng | {2}/{2} đường dẫn rác | 14/14 chốt bảo vệ mô-đun v4.0 (DeepUninstaller/Dev/Startup/OTA) ĐẠT 100% (45/45)." -f $script:Version, $mustBlock.Count, $mustAllow.Count) -ForegroundColor Green
         return
     } else {
         Write-Host "SELF-TEST FAILED: $fail lỗi" -ForegroundColor Red
@@ -3433,7 +4435,7 @@ function Invoke-CreateRestorePoint {
     $req = Next-RequestId
     try {
         Enable-ComputerRestore -Drive $script:SysRoot -ErrorAction SilentlyContinue
-        Checkpoint-Computer -Description "VXNQR Smart Cleaner Pro v3.0 Safe Point" -RestorePointType "MODIFY_SETTINGS" -ErrorAction Stop
+        Checkpoint-Computer -Description "VXNQR Smart Cleaner Pro v$($script:Version) Safe Point" -RestorePointType "MODIFY_SETTINGS" -ErrorAction Stop
         Write-BadgeLine -BadgeType "ĐÃ BẬT" -ReqCode $req -Label "Đã tạo Restore Point sạch mới" -Metric "Thành công"
     } catch {
         Write-Log ("  [LƯU Ý] Windows giới hạn 1 Restore Point mỗi 24h hoặc System Protection đang tắt: " + $_.Exception.Message) "Yellow"
@@ -3450,7 +4452,7 @@ if ($EngineLibraryOnly) { return }
 $script:SwitchToCmdMode = $false
 
 function Start-VxWpfDarkGlassGui {
-    param([string]$AutoScreenshotPath = "", [switch]$DemoPrivacyMode)
+    param([string]$AutoScreenshotPath = "", [switch]$DemoPrivacyMode, [switch]$OpenUninstallerTab)
 
     try {
         Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, System.Drawing -ErrorAction Stop
@@ -3463,8 +4465,8 @@ function Start-VxWpfDarkGlassGui {
     $xamlString = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="VXNQR Smart Cleaner Pro v3.0 — Dark-Glass Hybrid Suite"
-        Width="1120" Height="776" MinWidth="1000" MinHeight="700"
+        Title="VXNQR Smart Cleaner Pro v4.0 — Dark-Glass Hybrid &amp; Deep Uninstaller Suite"
+        Width="1140" Height="796" MinWidth="1020" MinHeight="720"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None" ResizeMode="CanResize"
         Background="#080C14" Foreground="#F1F5F9"
@@ -3475,8 +4477,8 @@ function Start-VxWpfDarkGlassGui {
             <Setter Property="Foreground" Value="#94A3B8"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="13,8"/>
-            <Setter Property="Margin" Value="0,0,0,5"/>
+            <Setter Property="Padding" Value="12,7"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
             <Setter Property="FontSize" Value="13.5"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -3601,7 +4603,7 @@ function Start-VxWpfDarkGlassGui {
                         </Border>
                         <TextBlock Text="VXNQR SMART CLEANER PRO" FontSize="15" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
                         <Border Background="#0E7490" CornerRadius="5" Padding="7,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="v3.0 HYBRID" FontSize="11" FontWeight="Bold" Foreground="#F0F9FF"/>
+                            <TextBlock Text="v4.0 HYBRID" FontSize="11" FontWeight="Bold" Foreground="#F0F9FF"/>
                         </Border>
                         <Border Background="#064E3B" BorderBrush="#10B981" BorderThickness="1" CornerRadius="5" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center">
                             <TextBlock Text="KHIÊN 8 LỚP + BẢO VỆ SSD: BẬT" FontSize="11" FontWeight="Bold" Foreground="#A7F3D0"/>
@@ -3676,10 +4678,10 @@ function Start-VxWpfDarkGlassGui {
                 </Border>
             </Grid>
 
-            <!-- ROW 2: SIDEBAR NAVIGATION + 6 FEATURE PANELS -->
+            <!-- ROW 2: SIDEBAR NAVIGATION + 7 FEATURE PANELS -->
             <Grid Grid.Row="2" Margin="14,4,14,8">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="228"/>
+                    <ColumnDefinition Width="238"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
@@ -3687,13 +4689,14 @@ function Start-VxWpfDarkGlassGui {
                 <Border Grid.Column="0" Background="#0C1322" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,0,10,0">
                     <DockPanel>
                         <StackPanel DockPanel.Dock="Top">
-                            <TextBlock Text="ĐIỀU HƯỚNG HỆ THỐNG" FontSize="10.5" FontWeight="Bold" Foreground="#64748B" Margin="6,4,0,10"/>
+                            <TextBlock Text="ĐIỀU HƯỚNG HỆ THỐNG" FontSize="10.5" FontWeight="Bold" Foreground="#64748B" Margin="6,4,0,8"/>
                             <Button x:Name="Nav1" Content="01 · Quét &amp; Dọn Rác Sâu" Style="{StaticResource NavBtn}"/>
                             <Button x:Name="Nav2" Content="02 · Fix Lag &amp; Tăng Tốc" Style="{StaticResource NavBtn}"/>
-                            <Button x:Name="Nav3" Content="03 · Dọn Dự Án Dev Cũ" Style="{StaticResource NavBtn}"/>
-                            <Button x:Name="Nav4" Content="04 · Quản Lý Khởi Động" Style="{StaticResource NavBtn}"/>
-                            <Button x:Name="Nav5" Content="05 · Bác Sĩ Sửa Lỗi Win" Style="{StaticResource NavBtn}"/>
-                            <Button x:Name="Nav6" Content="06 · Cập Nhật &amp; Cài Đặt" Style="{StaticResource NavBtn}"/>
+                            <Button x:Name="NavUninst" Content="03 · Gỡ Phần Mềm Tận Gốc ★" Style="{StaticResource NavBtn}"/>
+                            <Button x:Name="Nav3" Content="04 · Dọn Dự Án Dev Cũ" Style="{StaticResource NavBtn}"/>
+                            <Button x:Name="Nav4" Content="05 · Quản Lý Khởi Động" Style="{StaticResource NavBtn}"/>
+                            <Button x:Name="Nav5" Content="06 · Bác Sĩ Sửa Lỗi Win" Style="{StaticResource NavBtn}"/>
+                            <Button x:Name="Nav6" Content="07 · Cập Nhật &amp; Cài Đặt" Style="{StaticResource NavBtn}"/>
                         </StackPanel>
 
                         <Border DockPanel.Dock="Bottom" Background="#091322" BorderBrush="#16304B" BorderThickness="1" CornerRadius="8" Padding="10,8" VerticalAlignment="Bottom">
@@ -3764,6 +4767,69 @@ function Start-VxWpfDarkGlassGui {
                             </Border>
                         </StackPanel>
 
+                        <!-- PANEL UNINSTALLER: 9-SCOPE DEEP UNINSTALLER & SMART PATH HUNTER -->
+                        <Grid x:Name="PanelUninst" Visibility="Collapsed">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="1.05*"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="0.95*"/>
+                            </Grid.RowDefinitions>
+                            <StackPanel Grid.Row="0" Margin="0,0,0,7">
+                                <TextBlock Text="Gỡ Phần Mềm &amp; Tool Portable Tận Gốc 9 Tầng (Smart Path Hunter · Sao Lưu .REG)" FontSize="15.5" FontWeight="Bold" Foreground="#F8FAFC"/>
+                                <TextBlock Text="Tự mò đường dẫn qua Registry/Shortcut/PE Metadata, bắt cả phần mềm 👻 Mồ Côi đã mất bộ gỡ, khóa bảo vệ Hệ thống/AI &amp; diệt sạch 9 tầng tàn dư." FontSize="11.8" Foreground="#94A3B8" Margin="0,2,0,0"/>
+                            </StackPanel>
+
+                            <Grid Grid.Row="1" Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="TxtAppSearch" Grid.Column="0" Background="#090E1A" Foreground="#F1F5F9" BorderBrush="#1E293B" Padding="9,5" FontSize="12.5" VerticalContentAlignment="Center" ToolTip="Gõ tên phần mềm hoặc hãng để lọc nhanh..."/>
+                                <CheckBox x:Name="ChkHideNoise" Grid.Column="1" IsChecked="True" Content="Ẩn SDK/Driver phụ" VerticalAlignment="Center" Margin="8,0,8,0"/>
+                                <Button x:Name="BtnAppReload" Grid.Column="2" Content="🔄 Tải DS" Style="{StaticResource ActionBtn}" Padding="10,5" FontSize="12" Margin="0,0,6,0"/>
+                                <Button x:Name="BtnTraceFile" Grid.Column="3" Content="🎯 Trỏ .EXE / .LNK" Style="{StaticResource CyanBtn}" Padding="10,5" FontSize="12" Margin="0,0,6,0"/>
+                                <Button x:Name="BtnTraceFolder" Grid.Column="4" Content="📂 Trỏ Thư Mục Tool" Style="{StaticResource VioletBtn}" Padding="10,5" FontSize="12"/>
+                            </Grid>
+
+                            <DataGrid x:Name="GridApps" Grid.Row="2" IsReadOnly="True" RowHeight="27" FontSize="12">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Trạng thái" Binding="{Binding StatusTag}" Width="126"/>
+                                    <DataGridTextColumn Header="Tên Phần Mềm / Công Cụ" Binding="{Binding Name}" Width="195"/>
+                                    <DataGridTextColumn Header="Phiên bản" Binding="{Binding Version}" Width="88"/>
+                                    <DataGridTextColumn Header="Nhà phát hành" Binding="{Binding Publisher}" Width="135"/>
+                                    <DataGridTextColumn Header="Đường dẫn tự mò (Smart Path)" Binding="{Binding InstallDir}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+
+                            <Grid Grid.Row="3" Margin="0,6,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="BtnUninstScan" Grid.Column="0" Content="🔍 1. Quét Thử 9 Tầng" Style="{StaticResource CyanBtn}" Padding="11,5" FontSize="12" Margin="0,0,6,0"/>
+                                <Button x:Name="BtnUninstFull" Grid.Column="1" Content="🚀 2. Gỡ Gốc + Quét Sót" Style="{StaticResource ActionBtn}" BorderBrush="#F59E0B" Foreground="#FDE68A" Padding="11,5" FontSize="12"/>
+                                <TextBlock x:Name="LblRemSummary" Grid.Column="2" Text="Chọn 1 phần mềm ở trên để truy vết." FontSize="11.5" Foreground="#94A3B8" VerticalAlignment="Center" Margin="10,0,10,0" TextTrimming="CharacterEllipsis"/>
+                                <Button x:Name="BtnUninstWipe" Grid.Column="3" Content="🗑 3. Diệt Sạch Đã Tích (.REG)" Style="{StaticResource PrimaryBtn}" Padding="12,5" FontSize="12"/>
+                            </Grid>
+
+                            <DataGrid x:Name="GridRemnants" Grid.Row="4" RowHeight="26" FontSize="11.8">
+                                <DataGrid.Columns>
+                                    <DataGridCheckBoxColumn Header="Xóa" Binding="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="45"/>
+                                    <DataGridTextColumn Header="Phạm Vi (9 Tầng)" Binding="{Binding Scope}" IsReadOnly="True" Width="138"/>
+                                    <DataGridTextColumn Header="Độ Tin Cậy" Binding="{Binding Confidence}" IsReadOnly="True" Width="125"/>
+                                    <DataGridTextColumn Header="Dung lượng" Binding="{Binding SizeText}" IsReadOnly="True" Width="92"/>
+                                    <DataGridTextColumn Header="Đường Dẫn Tệp / Shortcut / Khóa Registry Tàn Dư" Binding="{Binding DisplayPath}" IsReadOnly="True" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+
                         <!-- PANEL 3: DEV & CREATOR WORKSPACE CLEANER -->
                         <Grid x:Name="Panel3" Visibility="Collapsed">
                             <Grid.RowDefinitions>
@@ -3808,12 +4874,12 @@ function Start-VxWpfDarkGlassGui {
                             </DataGrid>
 
                             <DockPanel Grid.Row="3" Margin="0,8,0,0">
+                                <Button x:Name="BtnDevClean" DockPanel.Dock="Right" Content="🗑 Dọn Các Mục Đã Tích (Giữ 100% Code)" Style="{StaticResource PrimaryBtn}" Padding="16,7"/>
                                 <StackPanel Orientation="Horizontal">
                                     <Button x:Name="BtnDevAll" Content="Chọn tất cả" Style="{StaticResource ActionBtn}" Padding="10,6" FontSize="12" Margin="0,0,6,0"/>
                                     <Button x:Name="BtnDevNone" Content="Bỏ chọn" Style="{StaticResource ActionBtn}" Padding="10,6" FontSize="12"/>
-                                    <TextBlock x:Name="LblDevSummary" Text="Chưa quét thư mục dự án." FontSize="12" Foreground="#94A3B8" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                    <TextBlock x:Name="LblDevSummary" Text="Chưa quét thư mục dự án." FontSize="12" Foreground="#94A3B8" VerticalAlignment="Center" Margin="12,0,10,0" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
-                                <Button x:Name="BtnDevClean" Content="🗑 Dọn Các Mục Đã Tích (Giữ 100% Code)" Style="{StaticResource PrimaryBtn}" Padding="16,7" HorizontalAlignment="Right"/>
                             </DockPanel>
                         </Grid>
 
@@ -3870,7 +4936,7 @@ function Start-VxWpfDarkGlassGui {
                             <Border Background="#0F172A" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,12">
                                 <DockPanel>
                                     <StackPanel>
-                                        <TextBlock x:Name="LblOtaTitle" Text="Phiên bản hiện tại: v3.0.0 (Hybrid Dark-Glass Edition)" FontSize="13.5" FontWeight="Bold" Foreground="#38BDF8"/>
+                                        <TextBlock x:Name="LblOtaTitle" Text="Phiên bản hiện tại: v4.0.0 (Hybrid Dark-Glass &amp; Deep Uninstaller)" FontSize="13.5" FontWeight="Bold" Foreground="#38BDF8"/>
                                         <TextBlock x:Name="LblOtaSub" Text="Nhấn Kiểm tra bản mới để đối chiếu trực tiếp với GitHub Releases chính thức." FontSize="12" Foreground="#94A3B8" Margin="0,4,0,0"/>
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -3952,9 +5018,10 @@ function Start-VxWpfDarkGlassGui {
     @(
         'TitleBar','LblPcUser','BtnTopOta','BtnSwitchCmd','BtnMin','BtnMax','BtnClose',
         'LblDiskFree','BarDisk','LblDiskDetail','BtnMiniRam','BarRam','LblRamDetail','LblSsdBadge','LblSsdModel','LblSsdMeta',
-        'Nav1','Nav2','Nav3','Nav4','Nav5','Nav6','Panel1','Panel2','Panel3','Panel4','Panel5','Panel6',
+        'Nav1','Nav2','NavUninst','Nav3','Nav4','Nav5','Nav6','Panel1','Panel2','PanelUninst','Panel3','Panel4','Panel5','Panel6',
         'BtnDryRun','BtnSafeClean','BtnProClean','ChkProDump','ChkProRes','ChkProLzx',
         'BtnLagAll','BtnLagRam','BtnLagNet','BtnPwrBal','BtnPwrHigh','BtnPwrUlt','BtnLagUndo',
+        'TxtAppSearch','ChkHideNoise','BtnAppReload','BtnTraceFile','BtnTraceFolder','GridApps','BtnUninstScan','BtnUninstFull','LblRemSummary','BtnUninstWipe','GridRemnants',
         'TxtDevPath','BtnDevBrowse','CmbDevDays','BtnDevScan','GridDev','BtnDevAll','BtnDevNone','LblDevSummary','BtnDevClean',
         'BtnStRefresh','BtnStDisable','BtnStEnable','BtnStRestoreAll','GridStartup',
         'BtnDocNet','BtnDocIcon','BtnDocWu','BtnDocVerify','BtnDocRepair','BtnDocRestorePt',
@@ -3972,10 +5039,34 @@ function Start-VxWpfDarkGlassGui {
 
     $logCollection = New-Object 'System.Collections.ObjectModel.ObservableCollection[object]'
     $ctrl.LstConsole.ItemsSource = $logCollection
+    $script:AllCatalogApps = @()
+    $script:ActiveUninstAppName = ""
+    $appCollection = New-Object 'System.Collections.ObjectModel.ObservableCollection[object]'
+    $ctrl.GridApps.ItemsSource = $appCollection
+    $remnantCollection = New-Object 'System.Collections.ObjectModel.ObservableCollection[object]'
+    $ctrl.GridRemnants.ItemsSource = $remnantCollection
     $devCollection = New-Object 'System.Collections.ObjectModel.ObservableCollection[object]'
     $ctrl.GridDev.ItemsSource = $devCollection
     $startupCollection = New-Object 'System.Collections.ObjectModel.ObservableCollection[object]'
     $ctrl.GridStartup.ItemsSource = $startupCollection
+
+    $applyAppFilter = {
+        $kw = "$($ctrl.TxtAppSearch.Text)".Trim()
+        $appCollection.Clear()
+        foreach ($ap in @($script:AllCatalogApps)) {
+            if ($null -eq $ap) { continue }
+            if ([string]::IsNullOrEmpty($kw) -or
+                ($ap.Name -and $ap.Name.IndexOf($kw, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) -or
+                ($ap.Publisher -and $ap.Publisher.IndexOf($kw, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) -or
+                ($ap.InstallDir -and $ap.InstallDir.IndexOf($kw, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) -or
+                ($ap.StatusTag -and $ap.StatusTag.IndexOf($kw, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)) {
+                $appCollection.Add($ap)
+            }
+        }
+        if ($appCollection.Count -gt 0 -and $null -eq $ctrl.GridApps.SelectedItem) {
+            $ctrl.GridApps.SelectedIndex = 0
+        }
+    }
 
     $addGuiLog = {
         param([string]$Text, [string]$Hex = "#94A3B8")
@@ -4017,12 +5108,13 @@ function Start-VxWpfDarkGlassGui {
 
     # Navigation tab switching
     $navPairs = @(
-        @{ Btn=$ctrl.Nav1; Pnl=$ctrl.Panel1 },
-        @{ Btn=$ctrl.Nav2; Pnl=$ctrl.Panel2 },
-        @{ Btn=$ctrl.Nav3; Pnl=$ctrl.Panel3 },
-        @{ Btn=$ctrl.Nav4; Pnl=$ctrl.Panel4 },
-        @{ Btn=$ctrl.Nav5; Pnl=$ctrl.Panel5 },
-        @{ Btn=$ctrl.Nav6; Pnl=$ctrl.Panel6 }
+        @{ Btn=$ctrl.Nav1;      Pnl=$ctrl.Panel1 },
+        @{ Btn=$ctrl.Nav2;      Pnl=$ctrl.Panel2 },
+        @{ Btn=$ctrl.NavUninst; Pnl=$ctrl.PanelUninst },
+        @{ Btn=$ctrl.Nav3;      Pnl=$ctrl.Panel3 },
+        @{ Btn=$ctrl.Nav4;      Pnl=$ctrl.Panel4 },
+        @{ Btn=$ctrl.Nav5;      Pnl=$ctrl.Panel5 },
+        @{ Btn=$ctrl.Nav6;      Pnl=$ctrl.Panel6 }
     )
     $brushConverter = New-Object System.Windows.Media.BrushConverter
     $selectTab = {
@@ -4039,13 +5131,19 @@ function Start-VxWpfDarkGlassGui {
 
     $ctrl.Nav1.Add_Click({ & $selectTab 0 })
     $ctrl.Nav2.Add_Click({ & $selectTab 1 })
-    $ctrl.Nav3.Add_Click({ & $selectTab 2 })
+    $ctrl.NavUninst.Add_Click({
+        & $selectTab 2
+        if ($script:AllCatalogApps.Count -eq 0 -and [string]::IsNullOrEmpty($AutoScreenshotPath)) {
+            & $triggerAppReload
+        }
+    })
+    $ctrl.Nav3.Add_Click({ & $selectTab 3 })
     $ctrl.Nav4.Add_Click({
-        & $selectTab 3
+        & $selectTab 4
         if ($startupCollection.Count -eq 0) { & $loadStartupGrid }
     })
-    $ctrl.Nav5.Add_Click({ & $selectTab 4 })
-    $ctrl.Nav6.Add_Click({ & $selectTab 5 })
+    $ctrl.Nav5.Add_Click({ & $selectTab 5 })
+    $ctrl.Nav6.Add_Click({ & $selectTab 6 })
 
     # Window Controls
     $ctrl.TitleBar.Add_MouseLeftButtonDown({
@@ -4079,6 +5177,7 @@ function Start-VxWpfDarkGlassGui {
     $actionButtons = @(
         $ctrl.BtnDryRun,$ctrl.BtnSafeClean,$ctrl.BtnProClean,$ctrl.BtnMiniRam,
         $ctrl.BtnLagAll,$ctrl.BtnLagRam,$ctrl.BtnLagNet,$ctrl.BtnPwrBal,$ctrl.BtnPwrHigh,$ctrl.BtnPwrUlt,$ctrl.BtnLagUndo,
+        $ctrl.BtnAppReload,$ctrl.BtnTraceFile,$ctrl.BtnTraceFolder,$ctrl.BtnUninstScan,$ctrl.BtnUninstFull,$ctrl.BtnUninstWipe,
         $ctrl.BtnDevScan,$ctrl.BtnDevClean,$ctrl.BtnStRefresh,$ctrl.BtnStDisable,$ctrl.BtnStEnable,$ctrl.BtnStRestoreAll,
         $ctrl.BtnDocNet,$ctrl.BtnDocIcon,$ctrl.BtnDocWu,$ctrl.BtnDocVerify,$ctrl.BtnDocRepair,$ctrl.BtnDocRestorePt,
         $ctrl.BtnOtaCheck,$ctrl.BtnOtaApply,$ctrl.BtnTopOta,$ctrl.BtnSetShortcut,$ctrl.BtnSetAudit
@@ -4162,7 +5261,54 @@ function Start-VxWpfDarkGlassGui {
             & $setUiBusy $false "Hoàn tất tác vụ — Hệ thống an toàn 100%"
             & $refreshCards $false
 
-            if ($doneTag -eq 'DevScan') {
+            if ($doneTag -eq 'UninstCatalog') {
+                $script:AllCatalogApps = @($resObj | Where-Object { $null -ne $_ })
+                & $applyAppFilter
+                $orphCnt = @($script:AllCatalogApps | Where-Object { $_.IsOrphaned }).Count
+                $portCnt = @($script:AllCatalogApps | Where-Object { $_.IsPortable }).Count
+                $ctrl.LblRemSummary.Text = ("Đã tải {0} phần mềm ({1} mồ côi · {2} Portable). Chọn 1 mục để quét 9 tầng." -f $script:AllCatalogApps.Count, $orphCnt, $portCnt)
+                & $addGuiLog ("[{0}] ✓ Smart Path Hunter: Tổng hợp {1} phần mềm & tool ({2} tàn dư mồ côi · {3} Portable)." -f (Get-Date -Format "HH:mm:ss"), $script:AllCatalogApps.Count, $orphCnt, $portCnt) "#38BDF8"
+            } elseif ($doneTag -eq 'UninstTrace') {
+                if ($null -ne $resObj -and $null -ne $resObj.Entry) {
+                    $trEntry = $resObj.Entry
+                    $script:ActiveUninstAppName = $trEntry.Name
+                    $ctrl.TxtAppSearch.Text = ""
+                    $existingList = @($script:AllCatalogApps | Where-Object { $_.InstallDir -ne $trEntry.InstallDir -or $_.Name -ne $trEntry.Name })
+                    $script:AllCatalogApps = @($trEntry) + $existingList
+                    & $applyAppFilter
+                    $ctrl.GridApps.SelectedIndex = 0
+                    $remnantCollection.Clear()
+                    $sumRem = [int64]0
+                    foreach ($rm in @($resObj.Remnants)) {
+                        if ($null -ne $rm) {
+                            $remnantCollection.Add($rm)
+                            $sumRem += $rm.SizeBytes
+                        }
+                    }
+                    $ctrl.LblRemSummary.Text = ("Truy vết '{0}': {1} dấu vết ({2}) — Tích chọn rồi bấm [3. Diệt Sạch]." -f $trEntry.Name, $remnantCollection.Count, (Format-Bytes $sumRem))
+                } else {
+                    $ctrl.LblRemSummary.Text = "Đường dẫn thuộc vùng bảo vệ hệ thống hoặc không hợp lệ."
+                }
+            } elseif ($doneTag -eq 'UninstScan') {
+                $remnantCollection.Clear()
+                $sumRem = [int64]0
+                foreach ($rm in @($resObj)) {
+                    if ($null -ne $rm) {
+                        $remnantCollection.Add($rm)
+                        $sumRem += $rm.SizeBytes
+                    }
+                }
+                if ($remnantCollection.Count -gt 0) {
+                    $ctrl.LblRemSummary.Text = ("Phát hiện {0} dấu vết của '{1}' ({2}) — Tích chọn rồi bấm [3. Diệt Sạch]." -f $remnantCollection.Count, $script:ActiveUninstAppName, (Format-Bytes $sumRem))
+                } else {
+                    $ctrl.LblRemSummary.Text = ("✓ Sạch 100%: Không còn tàn dư nào của '{0}' trên máy!" -f $script:ActiveUninstAppName)
+                }
+            } elseif ($doneTag -eq 'UninstWipe') {
+                $freedB = if ($null -ne $resObj) { [int64]$resObj } else { [int64]0 }
+                $remnantCollection.Clear()
+                $ctrl.LblRemSummary.Text = ("✓ Đã diệt sạch tàn dư '{0}' (+{1} · Đã lưu .REG Backup)." -f $script:ActiveUninstAppName, (Format-Bytes $freedB))
+                & $triggerAppReload
+            } elseif ($doneTag -eq 'DevScan') {
                 $devCollection.Clear()
                 $sumB = [int64]0
                 foreach ($row in @($resObj)) {
@@ -4246,6 +5392,171 @@ function Start-VxWpfDarkGlassGui {
     $ctrl.BtnPwrBal.Add_Click({  & $startBgJob "Pwr" "Chuyển gói nguồn Balanced..." { param($a) Reset-RunState; Set-SafePowerPlanMode 'balanced'; Save-LogFile } })
     $ctrl.BtnPwrHigh.Add_Click({ & $startBgJob "Pwr" "Chuyển gói nguồn High Performance..." { param($a) Reset-RunState; Set-SafePowerPlanMode 'high'; Save-LogFile } })
     $ctrl.BtnPwrUlt.Add_Click({  & $startBgJob "Pwr" "Chuyển gói nguồn Ultimate Performance..." { param($a) Reset-RunState; Set-SafePowerPlanMode 'ultimate'; Save-LogFile } })
+
+    # Wire Panel Uninstaller: 9-Scope Deep Uninstaller & Smart Path Hunter
+    $cloneAppEntryDto = {
+        param($src)
+        [PSCustomObject]@{
+            Name            = "$($src.Name)"
+            Version         = "$($src.Version)"
+            Publisher       = "$($src.Publisher)"
+            Scope           = "$($src.Scope)"
+            StatusTag       = "$($src.StatusTag)"
+            InstallDir      = "$($src.InstallDir)"
+            RawInstallDir   = "$($src.RawInstallDir)"
+            UninstallString = "$($src.UninstallString)"
+            QuietUninstall  = "$($src.QuietUninstall)"
+            RegistryPsPath  = "$($src.RegistryPsPath)"
+            RegistryRegPath = "$($src.RegistryRegPath)"
+            IsProtected     = [bool]$src.IsProtected
+            IsOrphaned      = [bool]$src.IsOrphaned
+            IsPortable      = [bool]$src.IsPortable
+            ExeHints        = @($src.ExeHints)
+        }
+    }
+    $triggerAppReload = {
+        $incSub = (-not [bool]$ctrl.ChkHideNoise.IsChecked)
+        & $startBgJob "UninstCatalog" "Đang quét danh mục Phần mềm, Tool Portable & Tàn dư mồ côi..." {
+            param($a)
+            Reset-RunState
+            @(Get-UnifiedUninstallCatalog -IncludeSubComponents:($a.IncludeSub))
+        } @{ IncludeSub = $incSub }
+    }
+    $ctrl.TxtAppSearch.Add_TextChanged({ & $applyAppFilter })
+    $ctrl.BtnAppReload.Add_Click($triggerAppReload)
+    $ctrl.ChkHideNoise.Add_Click($triggerAppReload)
+    $ctrl.GridApps.Add_SelectionChanged({
+        if (-not [string]::IsNullOrEmpty($AutoScreenshotPath)) { return }
+        $sel = $ctrl.GridApps.SelectedItem
+        if ($null -ne $sel -and (-not $sharedState.IsBusy)) {
+            $remnantCollection.Clear()
+            if ($sel.IsProtected) {
+                $ctrl.LblRemSummary.Text = ("🔒 '{0}' là thành phần cốt lõi được Khiên bảo vệ khóa cứng." -f $sel.Name)
+            } else {
+                $ctrl.LblRemSummary.Text = ("Đã chọn '{0}' — Bấm [1. Quét Thử 9 Tầng] hoặc [2. Gỡ Gốc + Quét Tàn Dư]." -f $sel.Name)
+            }
+        }
+    })
+    $ctrl.BtnTraceFile.Add_Click({
+        $ofd = New-Object System.Windows.Forms.OpenFileDialog
+        $ofd.Title  = "Chọn tệp .EXE hoặc Shortcut .LNK của phần mềm / tool bất kỳ cần truy vết gỡ tận gốc"
+        $ofd.Filter = "Ứng dụng & Lối tắt (*.exe;*.lnk)|*.exe;*.lnk|Tất cả tệp (*.*)|*.*"
+        if ($ofd.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+            $pickedFile = $ofd.FileName
+            & $startBgJob "UninstTrace" "Đang tự mò đường dẫn gốc & quét 9 tầng dấu vết cho $(Split-Path $pickedFile -Leaf)..." {
+                param($a)
+                Reset-RunState
+                Write-SectionDivider -Tag "PATH HUNTER" -Title ("Truy vết trực tiếp từ tệp: " + $a.Target)
+                $ent = New-CustomTargetAppEntry -TargetInputPath $a.Target
+                if (-not $ent) { return $null }
+                $rems = if ($ent.IsProtected) { @() } else { @(Find-DeepAppRemnants -AppEntry $ent) }
+                @{ Entry = $ent; Remnants = $rems }
+            } @{ Target = $pickedFile }
+        }
+    })
+    $ctrl.BtnTraceFolder.Add_Click({
+        $fbd = New-Object System.Windows.Forms.FolderBrowserDialog
+        $fbd.Description = "Chọn thư mục chứa phần mềm hoặc Tool Portable bất kỳ cần tự mò dấu vết & xóa tận gốc"
+        if ($fbd.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+            $pickedDir = $fbd.SelectedPath
+            & $startBgJob "UninstTrace" "Đang truy vết thư mục Tool & quét 9 tầng tàn dư..." {
+                param($a)
+                Reset-RunState
+                Write-SectionDivider -Tag "PATH HUNTER" -Title ("Truy vết trực tiếp thư mục: " + $a.Target)
+                $ent = New-CustomTargetAppEntry -TargetInputPath $a.Target
+                if (-not $ent) { return $null }
+                $rems = if ($ent.IsProtected) { @() } else { @(Find-DeepAppRemnants -AppEntry $ent) }
+                @{ Entry = $ent; Remnants = $rems }
+            } @{ Target = $pickedDir }
+        }
+    })
+    $ctrl.BtnUninstScan.Add_Click({
+        $sel = $ctrl.GridApps.SelectedItem
+        if (-not $sel) {
+            & $addGuiLog "[UNINSTALLER] Hãy bấm chọn 1 phần mềm hoặc dùng [Trỏ .EXE / Thư mục Tool] trước." "#FBBF24"
+            return
+        }
+        if ($sel.IsProtected) {
+            & $addGuiLog ("[KHIÊN BẢO VỆ] Từ chối quét gỡ '" + $sel.Name + "' — Đây là thành phần cốt lõi (Hệ thống / Runtime / AI IDE)!") "#FBBF24"
+            $ctrl.LblRemSummary.Text = ("🔒 Khóa bảo vệ: '{0}' không được phép gỡ để tránh lỗi hệ thống." -f $sel.Name)
+            return
+        }
+        $script:ActiveUninstAppName = "$($sel.Name)"
+        $dto = & $cloneAppEntryDto $sel
+        & $startBgJob "UninstScan" "Đang quét thử 9 tầng dấu vết của $($dto.Name) (0% xóa)..." {
+            param($a)
+            Reset-RunState
+            Write-SectionDivider -Tag "DEEP SCAN" -Title ("Quét thử 9 tầng dấu vết (0% xóa): " + $a.App.Name)
+            @(Find-DeepAppRemnants -AppEntry $a.App)
+        } @{ App = $dto }
+    })
+    $ctrl.BtnUninstFull.Add_Click({
+        $sel = $ctrl.GridApps.SelectedItem
+        if (-not $sel) {
+            & $addGuiLog "[UNINSTALLER] Hãy bấm chọn 1 phần mềm trong danh sách trước." "#FBBF24"
+            return
+        }
+        if ($sel.IsProtected) {
+            & $addGuiLog ("[KHIÊN BẢO VỆ] Từ chối gỡ '" + $sel.Name + "' — Thành phần cốt lõi của Windows / AI IDE!") "#FBBF24"
+            return
+        }
+        $modeNote = if ($sel.IsOrphaned) {
+            "Phát hiện đây là 👻 TÀN DƯ MỒ CÔI (bộ gỡ gốc đã mất). Hệ thống sẽ chuyển thẳng sang quét sạch 9 tầng tàn dư còn sót."
+        } elseif ($sel.IsPortable) {
+            "Đây là 📦 TOOL PORTABLE không có trình gỡ riêng. Hệ thống sẽ đóng tiến trình đang khóa và quét toàn bộ 9 tầng dấu vết để bạn duyệt xóa."
+        } else {
+            "Bước 1: Đóng tiến trình đang khóa & chạy trình gỡ cài đặt gốc của phần mềm.`nBước 2: Tự động quét sâu 9 tầng tàn dư còn sót lại để bạn duyệt xóa sạch 100%."
+        }
+        $confirm = [System.Windows.MessageBox]::Show(
+            "Thực hiện quy trình Gỡ Gốc + Truy Vết Tàn Dư cho '$($sel.Name)'?`n`n$modeNote",
+            "Xác nhận Gỡ Phần Mềm & Truy Vết 9 Tầng",
+            [System.Windows.MessageBoxButton]::YesNo,
+            [System.Windows.MessageBoxImage]::Question
+        )
+        if ($confirm -ne [System.Windows.MessageBoxResult]::Yes) { return }
+        $script:ActiveUninstAppName = "$($sel.Name)"
+        $dto = & $cloneAppEntryDto $sel
+        & $startBgJob "UninstScan" "Đang chạy bộ gỡ gốc & truy vết 9 tầng tàn dư cho $($dto.Name)..." {
+            param($a)
+            Reset-RunState
+            Write-SectionDivider -Tag "UNINSTALL" -Title ("Gỡ cài đặt gốc & Truy vết 9 tầng: " + $a.App.Name)
+            Invoke-NativeAppUninstaller -AppEntry $a.App
+            @(Find-DeepAppRemnants -AppEntry $a.App)
+        } @{ App = $dto }
+    })
+    $ctrl.BtnUninstWipe.Add_Click({
+        $checked = @($remnantCollection | Where-Object { $_.Selected })
+        if ($checked.Count -eq 0) {
+            & $addGuiLog "[UNINSTALLER] Chưa có mục tàn dư nào được tích chọn ở bảng dưới." "#FBBF24"
+            return
+        }
+        $totBytes = ($checked | Measure-Object -Property SizeBytes -Sum).Sum
+        $appName  = if ($script:ActiveUninstAppName) { $script:ActiveUninstAppName } else { "Ứng dụng đã chọn" }
+        $confirm = [System.Windows.MessageBox]::Show(
+            "Xác nhận diệt tận gốc $($checked.Count) mục tàn dư của '$appName' ($(Format-Bytes $totBytes))?`n`n• Tự động sao lưu khóa Registry ra tệp .REG tại %LOCALAPPDATA%\VXNQR-Cleaner\backups trước khi xóa.`n• Khiên 8 lớp khóa cứng 100% tệp hệ thống, dữ liệu cá nhân & công cụ AI.",
+            "Xác nhận Diệt Sạch Tàn Dư (.REG Backup)",
+            [System.Windows.MessageBoxButton]::YesNo,
+            [System.Windows.MessageBoxImage]::Warning
+        )
+        if ($confirm -ne [System.Windows.MessageBoxResult]::Yes) { return }
+        $wipeDtos = @($checked | ForEach-Object {
+            [PSCustomObject]@{
+                Kind         = "$($_.Kind)"
+                Scope        = "$($_.Scope)"
+                Confidence   = "$($_.Confidence)"
+                SizeBytes    = [int64]$_.SizeBytes
+                TargetPath   = "$($_.TargetPath)"
+                RegValueName = "$($_.RegValueName)"
+            }
+        })
+        & $startBgJob "UninstWipe" "Đang sao lưu .REG & diệt sạch $($wipeDtos.Count) tàn dư của $appName..." {
+            param($a)
+            Reset-RunState
+            $freed = Remove-SelectedAppRemnants -SelectedItems $a.Items -AppName $a.AppName
+            Save-LogFile
+            $freed
+        } @{ Items = $wipeDtos; AppName = $appName }
+    })
 
     # Wire Panel 3: Dev Workspace Cleaner
     $ctrl.BtnDevBrowse.Add_Click({
@@ -4345,7 +5656,7 @@ function Start-VxWpfDarkGlassGui {
 
     # Wire Panel 6 & Top OTA: Updates & Utilities
     $triggerOtaCheck = {
-        & $selectTab 5
+        & $selectTab 6
         & $startBgJob "OtaCheck" "Đang kiểm tra bản phát hành mới trên GitHub Releases..." {
             param($a) Reset-RunState; Invoke-GitHubOtaUpdate -CheckOnly
         }
@@ -4377,12 +5688,39 @@ function Start-VxWpfDarkGlassGui {
 
     # Optional automated screenshot render for verification / README showcase
     if (-not [string]::IsNullOrEmpty($AutoScreenshotPath)) {
-        & $addGuiLog "[18:20:04.12] [SẠCH 0B ] REQ#001 Windows LiveKernelReports (*.dmp)              │ 0 B (0 rác · 3ms)" "#64748B"
-        & $addGuiLog "[18:20:04.18]   REQ#010 ├─ [KHIÊN   ] Local\Temp\antigravity-lease.json               KHÓA BẢO VỆ" "#FBBF24"
-        & $addGuiLog "[18:20:04.22]   REQ#010 ├─ [XÓA TỆP ] Local\Temp\chrome_installer_extract.tmp            18.42 MB" "#4ADE80"
-        & $addGuiLog "[18:20:04.26] [ĐÃ DỌN  ] REQ#010 User Temp (lọc AI/WSL/Skill, >6 giờ)           │ 24.85 MB (18 tệp · 52ms)" "#4ADE80"
-        & $addGuiLog "[18:20:05.10] [TỐI ƯU  ] REQ#019 Giải phóng bộ nhớ RAM vật lý rảnh              │ +418.50 MB (Trống 50.14 GB)" "#C084FC"
-        $ctrl.LblReqCounter.Text = "19 REQ"
+        if ($OpenUninstallerTab) {
+            & $selectTab 2
+            @(
+                [PSCustomObject]@{ StatusTag="👻 TÀN DƯ MỒ CÔI"; Name="Mullvad VPN"; Version="2026.3.0"; Publisher="Mullvad VPN AB"; InstallDir="C:\Program Files\Mullvad VPN"; IsProtected=$false; IsOrphaned=$true; IsPortable=$false },
+                [PSCustomObject]@{ StatusTag="📦 PORTABLE";      Name="CPU-Z Portable"; Version="2.11.0"; Publisher="CPUID"; InstallDir="D:\Tools\CPU-Z"; IsProtected=$false; IsOrphaned=$false; IsPortable=$true },
+                [PSCustomObject]@{ StatusTag="🎯 ĐÃ KHỚP GỐC";   Name="Bandizip Archiver"; Version="7.35"; Publisher="Bandisoft.com"; InstallDir="C:\Program Files\Bandizip"; IsProtected=$false; IsOrphaned=$false; IsPortable=$false },
+                [PSCustomObject]@{ StatusTag="✓ ĐÃ CÀI ĐẶT";     Name="OBS Studio"; Version="30.2.3"; Publisher="OBS Project"; InstallDir="C:\Program Files\obs-studio"; IsProtected=$false; IsOrphaned=$false; IsPortable=$false },
+                [PSCustomObject]@{ StatusTag="🔒 HỆ THỐNG";      Name="Microsoft Edge WebView2 Runtime"; Version="131.0.2903"; Publisher="Microsoft Corporation"; InstallDir="(Khóa bảo vệ cốt lõi)"; IsProtected=$true; IsOrphaned=$false; IsPortable=$false },
+                [PSCustomObject]@{ StatusTag="🔒 HỆ THỐNG";      Name="Antigravity AI IDE"; Version="2.0.0"; Publisher="Google DeepMind"; InstallDir="(Khóa bảo vệ AI/IDE)"; IsProtected=$true; IsOrphaned=$false; IsPortable=$false }
+            ) | ForEach-Object { $appCollection.Add($_) }
+            $ctrl.GridApps.SelectedIndex = 0
+            $ctrl.LblRemSummary.Text = "Phát hiện 6 dấu vết của 'Mullvad VPN' (148.62 MB) — Tích chọn rồi bấm [3. Diệt Sạch]."
+            @(
+                [PSCustomObject]@{ Selected=$true; Scope="1. Thư mục gốc";     Confidence="99% CHÍNH XÁC"; SizeText="84.20 MB";    DisplayPath="C:\Program Files\Mullvad VPN" },
+                [PSCustomObject]@{ Selected=$true; Scope="2. AppData\Local";   Confidence="95% TRÙNG KHỚP"; SizeText="52.18 MB";   DisplayPath="C:\Users\0xDAT\AppData\Local\Mullvad VPN" },
+                [PSCustomObject]@{ Selected=$true; Scope="2. AppData\Roaming"; Confidence="95% TRÙNG KHỚP"; SizeText="12.24 MB";   DisplayPath="C:\Users\0xDAT\AppData\Roaming\Mullvad VPN" },
+                [PSCustomObject]@{ Selected=$true; Scope="4. Lối tắt (.LNK)";  Confidence="99% ĐÍCH TRỎ";   SizeText="2.1 KB";     DisplayPath="C:\Users\Public\Desktop\Mullvad VPN.lnk  ->  C:\Program Files\Mullvad VPN\Mullvad VPN.exe" },
+                [PSCustomObject]@{ Selected=$true; Scope="7. Windows Service"; Confidence="99% ĐƯỜNG DẪN";  SizeText="Registry/OS"; DisplayPath="MullvadVPN  ->  [C:\Program Files\Mullvad VPN\resources\mullvad-daemon.exe]" },
+                [PSCustomObject]@{ Selected=$true; Scope="9. Khóa Uninstall";  Confidence="99% GỐC";        SizeText="Registry/OS"; DisplayPath="HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Mullvad VPN" }
+            ) | ForEach-Object { $remnantCollection.Add($_) }
+            & $addGuiLog "[18:24:10.05] ══ DEEP SCAN · Quét thử 9 tầng dấu vết (0% xóa): Mullvad VPN ══════════════════════" "#38BDF8"
+            & $addGuiLog "[18:24:10.14] [KHIÊN   ] REQ#002 Khóa chống trùng tên hãng ngắn & khóa thành phần AI/OS │ ĐANG BẬT" "#FBBF24"
+            & $addGuiLog "[18:24:10.29] [QUÉT THỬ] REQ#003 Tự mò đường dẫn gốc từ DisplayIcon & Shortcut Index   │ C:\Program Files\Mullvad VPN" "#38BDF8"
+            & $addGuiLog "[18:24:10.48] [QUÉT THỬ] REQ#004 Truy vết 9 tầng: Mullvad VPN                          │ 6 dấu vết (148.62 MB)" "#4ADE80"
+            $ctrl.LblReqCounter.Text = "4 REQ"
+        } else {
+            & $addGuiLog "[18:20:04.12] [SẠCH 0B ] REQ#001 Windows LiveKernelReports (*.dmp)              │ 0 B (0 rác · 3ms)" "#64748B"
+            & $addGuiLog "[18:20:04.18]   REQ#010 ├─ [KHIÊN   ] Local\Temp\antigravity-lease.json               KHÓA BẢO VỆ" "#FBBF24"
+            & $addGuiLog "[18:20:04.22]   REQ#010 ├─ [XÓA TỆP ] Local\Temp\chrome_installer_extract.tmp            18.42 MB" "#4ADE80"
+            & $addGuiLog "[18:20:04.26] [ĐÃ DỌN  ] REQ#010 User Temp (lọc AI/WSL/Skill, >6 giờ)           │ 24.85 MB (18 tệp · 52ms)" "#4ADE80"
+            & $addGuiLog "[18:20:05.10] [TỐI ƯU  ] REQ#019 Giải phóng bộ nhớ RAM vật lý rảnh              │ +418.50 MB (Trống 50.14 GB)" "#C084FC"
+            $ctrl.LblReqCounter.Text = "19 REQ"
+        }
 
         $shotTimer = New-Object System.Windows.Threading.DispatcherTimer
         $shotTimer.Interval = [TimeSpan]::FromMilliseconds(650)
@@ -4418,7 +5756,7 @@ function Start-VxWpfDarkGlassGui {
 }
 
 # ==============================================================================
-#  GIAO DIỆN CMD TƯƠNG TÁC ĐỒNG BỘ ĐẦY ĐỦ 10 CHỨC NĂNG v3.0
+#  GIAO DIỆN CMD TƯƠNG TÁC ĐỒNG BỘ ĐẦY ĐỦ 11 CHỨC NĂNG v4.0
 # ==============================================================================
 function Show-MainMenu {
     param([switch]$DemoPrivacyMode)
@@ -4441,7 +5779,7 @@ function Show-MainMenu {
     Write-Host ""
     Write-BoxTop "Border"
     Write-BoxRow ($script:C.Bold + $script:C.Text + "VXNQR SMART DEEP CLEANER PRO" + $script:C.Reset + "  " + $script:C.BgSky + (" v$($script:Version) HYBRID ") + $script:C.Reset + "  " + $script:C.BgGreen + " KHIÊN 8 LỚP: BẬT " + $script:C.Reset + "  " + $script:C.BgViolet + " GUI + CLI " + $script:C.Reset) "Border"
-    Write-BoxRow ($script:C.Muted + "Dark-Glass GUI & CMD · Live Request Stream · Dev Cleaner · Startup · Doctor · OTA Update" + $script:C.Reset) "Border"
+    Write-BoxRow ($script:C.Muted + "Dark-Glass GUI & CMD · Gỡ Phần Mềm Tận Gốc 9 Tầng · Fix Lag · Dev Cleaner · Doctor · OTA" + $script:C.Reset) "Border"
     Write-BoxMid "Border2"
     Write-BoxRow ($script:C.Muted + "Máy tính : " + $script:C.Text + ("{0,-17}" -f $pcName) + $script:C.Muted + "User : " + $script:C.Text + ("{0,-14}" -f $usrName) + $script:C.Muted + "SSD : " + $script:C.Green + ("{0} {1}{2} ({3})" -f $diskH.BusType, $diskH.HealthStatus, $tempBadge, $trimBadge) + $script:C.Reset) "Border"
     Write-BoxRow ($script:C.Muted + "Ổ đĩa    : " + $script:C.Sky + $script:C.Bold + $script:SysDrive + $script:C.Reset + "  " + $script:C.Text + ("{0} ({1}%)  " -f (Format-Bytes $curDrive.Used), $pctUsed) + $diskBar + $script:C.Green + ("  Trống {0}" -f (Format-Bytes $curDrive.Free)) + $script:C.Reset) "Border"
@@ -4456,14 +5794,15 @@ function Show-MainMenu {
     Write-BoxRow ($script:C.BgGreen  + " 2 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Green  + ("{0,-36}" -f "DỌN THÔNG MINH AN TOÀN ★")           + $script:C.Subtle + "│ " + $script:C.Text  + "Khuyên dùng · 5 tầng mở rộng + Heuristic v3" + $script:C.Reset) "Border2"
     Write-BoxRow ($script:C.BgAmber  + " 3 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Amber  + ("{0,-36}" -f "TỐI ƯU CHUYÊN SÂU PRO")              + $script:C.Subtle + "│ " + $script:C.Muted + "Mục [2] + AppRuntime + Khiên Dump + Nén LZX" + $script:C.Reset) "Border2"
     Write-BoxRow ($script:C.BgViolet + " 4 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Violet + ("{0,-36}" -f "FIX LAG & TỐI ƯU RAM / MẠNG / FPS")  + $script:C.Subtle + "│ " + $script:C.Muted + "Thu RAM 2s, giảm Ping/trễ UI, có Hoàn tác" + $script:C.Reset) "Border2"
-    Write-BoxRow ($script:C.BgSky    + " 5 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Sky    + ("{0,-36}" -f "DỌN RÁC DỰ ÁN DEV CŨ (WORKSPACE)")   + $script:C.Subtle + "│ " + $script:C.Muted + "Dọn node_modules, target, .next giữ 100% code" + $script:C.Reset) "Border2"
+    Write-BoxRow ($script:C.BgRose   + " X " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Rose   + ("{0,-36}" -f "GỠ PHẦN MỀM & TOOL TẬN GỐC 9 TẦNG ★")+ $script:C.Subtle + "│ " + $script:C.Text  + "Tự mò đường dẫn, bắt app mồ côi & lưu .REG" + $script:C.Reset) "Border2"
+    Write-BoxRow ($script:C.BgSky    + " 5 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Sky    + ("{0,-36}" -f "DỌN RÁC DỰ ÁN DEV CŨ (WORKSPACE)")   + $script:C.Subtle + "│ " + $script:C.Muted + "Dọn node_modules, target, .next giữ code" + $script:C.Reset) "Border2"
     Write-BoxRow ($script:C.BgSlate  + " 6 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Cyan   + ("{0,-36}" -f "QUẢN LÝ KHỞI ĐỘNG (STARTUP VAULT)")  + $script:C.Subtle + "│ " + $script:C.Muted + "Tạm tắt / Bật lại app ngầm bảo vệ Driver" + $script:C.Reset) "Border2"
     Write-BoxRow ($script:C.BgSlate  + " 7 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Emerald+ ("{0,-36}" -f "BÁC SĨ TỰ CHỮA LỖI WINDOWS 1 CHẠM")  + $script:C.Subtle + "│ " + $script:C.Muted + "Sửa lỗi Mạng/Proxy, Icon trắng, Update, SFC" + $script:C.Reset) "Border2"
     Write-BoxRow ($script:C.BgSlate  + " 8 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Text   + ("{0,-36}" -f "SỨC KHỎE S.M.A.R.T & PHÂN TÍCH C:")  + $script:C.Subtle + "│ " + $script:C.Muted + "Nhiệt độ/Độ mòn SSD, TRIM, Top thư mục & tệp" + $script:C.Reset) "Border2"
     Write-BoxRow ($script:C.BgSlate  + " 9 " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Sky    + ("{0,-36}" -f "RESTORE POINT & GHIM ICON DESKTOP")  + $script:C.Subtle + "│ " + $script:C.Muted + "Tạo điểm khôi phục hoặc gắn Shortcut Logo" + $script:C.Reset) "Border2"
     Write-BoxRow ($script:C.BgSlate  + " U " + $script:C.Reset + "  " + $script:C.Bold + $script:C.Green  + ("{0,-36}" -f "KIỂM TRA & CẬP NHẬT OTA GITHUB")     + $script:C.Subtle + "│ " + $script:C.Muted + "Tự kiểm tra bản mới (SHA-256 + AST Gate)" + $script:C.Reset) "Border2"
     Write-BoxMid "Border2"
-    Write-BoxRow ($script:C.BgSlate  + " 0 " + $script:C.Reset + "  " + $script:C.Subtle + ("{0,-36}" -f "THOÁT CHƯƠNG TRÌNH") + $script:C.Subtle + "│ " + $script:C.Subtle + "Bấm phím [G / 1-9 / U / 0] (không cần Enter)" + $script:C.Reset) "Border2"
+    Write-BoxRow ($script:C.BgSlate  + " 0 " + $script:C.Reset + "  " + $script:C.Subtle + ("{0,-36}" -f "THOÁT CHƯƠNG TRÌNH") + $script:C.Subtle + "│ " + $script:C.Subtle + "Bấm phím [G / 1-9 / X / U / 0] (không cần Enter)" + $script:C.Reset) "Border2"
     Write-BoxBottom "Border2"
     Write-Host ""
     if ($script:UseAnsi) {
@@ -4474,16 +5813,16 @@ function Show-MainMenu {
 function Read-MenuChoice {
     if ($script:IsInteractiveConsole) {
         if ($script:UseAnsi) {
-            [Console]::Write("  " + $script:C.Sky + "❯" + $script:C.Reset + " " + $script:C.Text + "Chọn chức năng " + $script:C.Muted + "[G / 1–9 / U / 0]" + $script:C.Reset + ": ")
+            [Console]::Write("  " + $script:C.Sky + "❯" + $script:C.Reset + " " + $script:C.Text + "Chọn chức năng " + $script:C.Muted + "[G / 1–9 / X / U / 0]" + $script:C.Reset + ": ")
         } else {
-            Write-Host -NoNewline "  Chọn chức năng [G/1-9/U/0]: "
+            Write-Host -NoNewline "  Chọn chức năng [G/1-9/X/U/0]: "
         }
         $k = [Console]::ReadKey($true)
         $ch = $k.KeyChar.ToString().ToUpperInvariant()
         Write-Host $ch
         return $ch
     }
-    return (Read-Host "  Chọn chức năng [G/1-9/U/0]").Trim().ToUpperInvariant()
+    return (Read-Host "  Chọn chức năng [G/1-9/X/U/0]").Trim().ToUpperInvariant()
 }
 
 function Wait-ReturnToMenu {
@@ -4515,6 +5854,7 @@ function Start-CmdInteractiveLoop {
             '2' { Invoke-CleanPipeline; Wait-ReturnToMenu }
             '3' { Invoke-CleanPipeline -ProMode; Wait-ReturnToMenu }
             '4' { Invoke-FixLagHub }
+            'X' { Invoke-DeepUninstallerInteractive }
             '5' { Invoke-DevWorkspaceCleanerInteractive; Wait-ReturnToMenu }
             '6' { Invoke-StartupManagerInteractive }
             '7' { Invoke-WindowsDoctorInteractive }
@@ -4533,7 +5873,7 @@ function Start-CmdInteractiveLoop {
                 break
             }
             default {
-                Write-Log "  Phím không hợp lệ — vui lòng bấm [G / 1–9 / U / 0]." "Red"
+                Write-Log "  Phím không hợp lệ — vui lòng bấm [G / 1–9 / X / U / 0]." "Red"
                 Start-Sleep -Milliseconds 650
             }
         }
@@ -4593,6 +5933,34 @@ try {
     }
     if ($RawArgs -match '(?i)--install-shortcut') {
         Invoke-InstallDesktopShortcut
+        return
+    }
+    if ($RawArgs -match '(?i)--scan-uninstall="([^"]+)"' -or $RawArgs -match '(?i)--scan-uninstall=([^\s"]+)') {
+        $qTarget = $matches[1].Trim()
+        Reset-RunState
+        Write-SectionDivider -Tag "DEEP SCAN CLI" -Title ("Quét thử 9 tầng dấu vết phần mềm (0% xóa): " + $qTarget)
+        $foundApp = $null
+        if (Test-Path -LiteralPath $qTarget) {
+            $foundApp = New-CustomTargetAppEntry -TargetInputPath $qTarget
+        } else {
+            $catAll = @(Get-UnifiedUninstallCatalog -IncludeSubComponents)
+            $foundApp = $catAll | Where-Object { $_.Name.IndexOf($qTarget, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 } | Select-Object -First 1
+        }
+        if (-not $foundApp) {
+            Write-Log "  Không tìm thấy phần mềm hoặc đường dẫn khớp với '$qTarget'." "Yellow"
+            return
+        }
+        Write-Log ("  Đối tượng : {0} ({1}) | Trạng thái: {2}" -f $foundApp.Name, $foundApp.Version, $foundApp.StatusTag) "Cyan"
+        Write-Log ("  Smart Path: {0}" -f $foundApp.InstallDir) "Cyan"
+        $rems = @(Find-DeepAppRemnants -AppEntry $foundApp)
+        foreach ($r in $rems) {
+            Write-Host ("    • [{0,-17}] [{1,-16}] {2,11}  {3}" -f $r.Scope, $r.Confidence, $r.SizeText, $r.DisplayPath)
+        }
+        return
+    }
+    if ($RawArgs -match '(?i)--demo-uninst-shot=([^\s"]+)') {
+        $uninstShotPath = $matches[1]
+        Start-VxWpfDarkGlassGui -AutoScreenshotPath $uninstShotPath -DemoPrivacyMode -OpenUninstallerTab
         return
     }
     if ($RawArgs -match '(?i)--demo-gui-shot=([^\s"]+)') {

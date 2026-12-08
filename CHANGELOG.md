@@ -2,6 +2,30 @@
 
 Mọi thay đổi đáng chú ý của **VXNQR Smart Cleaner Pro** đều được ghi nhận tại đây.
 
+## [4.0.0] - 2026-12-08
+
+### Added
+- **Động cơ Gỡ Phần Mềm & Tool Portable Tận Gốc 9 Tầng (`9-Scope Deep Uninstaller & Smart Path Hunter`)**:
+  - **Smart Path Hunter (`Resolve-SmartInstallLocation`)**: Tự động mò và khôi phục đường dẫn cài đặt thật kể cả khi ứng dụng bỏ trống `InstallLocation` trong Registry thông qua đối chiếu chéo `DisplayIcon`, `UninstallString`, bảng chỉ mục Shortcut `.LNK` toàn máy (Desktop & Start Menu) và chữ ký PE `FileVersionInfo` (`ProductName` / `CompanyName`), đồng thời lọc bỏ các trình chạy chung (`msiexec.exe`, `steam.exe`, `rundll32.exe`, `cmd.exe`, `powershell.exe`) để không bao giờ trỏ nhầm vào thư mục gốc `Steam` hay `System32`.
+  - **Tự phát hiện Phần mềm Mồ Côi (`👻 TÀN DƯ MỒ CÔI`) & Công cụ Portable (`📦 PORTABLE`)**: Hợp nhất danh mục từ 3 nhánh Registry (`HKLM x64`, `HKLM WOW6432Node`, `HKCU`) cùng các công cụ Portable ngoài Registry; tự gắn cờ mồ côi khi tệp `Uninstall.exe` và thư mục gốc đã bị xóa thủ công để dọn sạch tàn dư còn kẹt trong 1 chạm.
+  - **Truy vết trực tiếp mọi Tool bất kỳ (`🎯 Trỏ .EXE / .LNK` & `📂 Trỏ Thư Mục Tool`)**: Cho phép chọn trực tiếp bất kỳ tệp `.exe`, lối tắt `.lnk` hoặc thư mục công cụ nào trên bất kỳ ổ đĩa nào (`C:`, `D:`, `E:`...), tự khớp ngược khóa `Uninstall` nếu có và quét đủ 9 tầng dấu vết.
+  - **Quét sâu & Diệt sạch 9 Tầng Tàn Dư kèm chấm điểm Độ Tin Cậy (`90%–99%`)**:
+    1. Thư mục cài đặt gốc (tự đóng gọn các tiến trình đang khóa trong thư mục ứng dụng trước khi gỡ).
+    2. `AppData` (`Local`, `Roaming`, `LocalLow`, `Local\Programs`, `*-updater`) & `ProgramData`.
+    3. Thư mục cấu hình ẩn `.dotfolder` trong `UserHome`.
+    4. Lối tắt `.LNK` mồ côi trên Desktop & Start Menu (đối chiếu `TargetPath` thực tế).
+    5. Khóa tự khởi động cùng Windows (`HKCU / HKLM Run`).
+    6. Tác vụ ngầm `Task Scheduler` trỏ vào ứng dụng.
+    7. Dịch vụ `Windows Services` mồ côi trỏ vào thư mục ứng dụng.
+    8. Tệp `CrashDumps` riêng của ứng dụng.
+    9. Khóa Registry tàn dư (`Uninstall`, `App Paths`, `HKCU / HKLM Software`).
+  - **Chốt Chống Xóa Nhầm Tuyệt Đối & Tự Sao Lưu `.REG`**:
+    - Khóa cứng (`🔒 HỆ THỐNG`) các thành phần cốt lõi của Windows, `.NET / VC++ Redistributable`, `Edge WebView2`, Driver phần cứng, WSL và các IDE / công cụ AI (`Antigravity`, `Claude`, `OpenCode`, `Codex`, `VS Code`...).
+    - Bộ lọc `GenericSoftwareTokens` chống trùng lặp từ khóa ngắn / tên hãng lớn (ngăn va chạm chéo như `"Go 1.23"` với `Google Chrome`) + kiểm tra độ sâu thư mục `Test-IsSafeSpecificAppDir`.
+    - Tự động xuất tệp sao lưu Registry `.reg` vào `%LOCALAPPDATA%\VXNQR-Cleaner\backups\uninstall-<slug>-<timestamp>.reg` trước khi xóa bất kỳ khóa Registry tàn dư nào.
+- **Tích hợp đồng bộ trên cả Giao diện Dark-Glass WPF GUI (`Tab 03 · Gỡ Phần Mềm Tận Gốc ★`), Menu CMD (`Phím [X]`) và CLI (`--scan-uninstall="..."`)**.
+- **Mở rộng `--self-test` lên 45 kịch bản kiểm định an toàn (`25` đường dẫn khóa cứng + `6` đường dẫn rác + `14` chốt bảo vệ mô-đun v4.0)**.
+
 ## [3.0.0] - 2026-12-07
 
 ### Added
@@ -9,20 +33,11 @@ Mọi thay đổi đáng chú ý của **VXNQR Smart Cleaner Pro** đều đư�
   - Mở trực tiếp cửa sổ đồ họa Dark-Glass hiện đại khi nhấp đúp chuột (không cần cài `.exe`, không phụ thuộc thư viện ngoài), tích hợp nút chuyển tức thì **`>_ Chế độ CMD`** sang Menu Terminal TrueColor.
   - Kiến trúc đa luồng **Background PowerShell Runspace + `ConcurrentQueue` + `DispatcherTimer (45ms)`** giúp giao diện luôn mượt 60fps, hiển thị trực tiếp luồng **Live Request Stream Console** và tự khóa chống bấm chồng tác vụ.
   - Ba thẻ đo phần cứng thời gian thực trên đầu cửa sổ (`Ổ đĩa C:`, `RAM trực tiếp` tự làm mới + nút `⚡ Thu RAM`, và `Sức khỏe S.M.A.R.T SSD/NVMe`).
-- **[Phần 2] Chế độ `Dev & Creator Workspace Cleaner` (Dọn rác dự án cũ giữ 100% mã nguồn)**:
-  - Dò tìm thông minh `node_modules`, Rust `target`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.parcel-cache`, `.gradle`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache` có xác thực tệp manifest (`package.json`, `Cargo.toml`, `build.gradle`).
-  - Tính chính xác số ngày dự án không hoạt động theo thời điểm sửa mã nguồn cuối cùng, hỗ trợ bảng tích chọn từng dự án và tháo gỡ an toàn liên kết Junction (`pnpm`) mà không đi xuyên sang thư mục đích.
-- **[Phần 3] Trình Quản lý Khởi động cùng Windows (`Startup Impact Manager` kèm JSON Vault)**:
-  - Quét `HKCU/HKLM Run`, trạng thái `Task Manager StartupApproved` và `Startup Folder`, đánh giá mức tác động khởi động (`CAO / TRUNG BÌNH / THẤP`).
-  - Tự động khóa cứng bảo vệ (`🔒 BẢO VỆ`) cho Windows Defender, Driver Âm thanh/Đồ họa và bộ gõ Tiếng Việt (`UniKey` / `EVKey` / `ctfmon`).
-  - Lưu nguyên trạng mọi mục tạm tắt vào `startup-vault.json` & `startup-disabled-links` để bật lại 1 chạm bất kỳ lúc nào.
-- **[Phần 4] Bác sĩ Tự Chữa Lỗi Windows 1 Chạm (`Windows Self-Healing Doctor`)**:
-  - Tự phát hiện và gỡ **Proxy nội bộ chết (`127.0.0.1:PORT`)** gây mất mạng sau khi tắt VPN/Proxy (giữ nguyên nếu Proxy đang chạy thật), làm mới DNS/NetBIOS và kiểm tra kết nối HTTPS `1.1.1.1` / `8.8.8.8`.
-  - Chữa lỗi Icon trắng / đơ thanh Taskbar (tái tạo Icon Cache & khởi động lại sạch `explorer.exe`), sửa kẹt dịch vụ Windows Update (`cryptSvc / BITS / wuauserv`), và quét/vá tệp hệ thống (`DISM Health` + `SFC /scannow`).
-- **[Phần 5] Tự động Kiểm tra & Cập nhật Phiên bản Mới từ GitHub Releases (`1-Click OTA Update`)**:
-  - Truy vấn API GitHub Releases qua `TLS 1.2`, kiểm định 3 tầng bắt buộc trước khi cập nhật (**cấu trúc marker + mã băm `SHA-256` + `0` lỗi cú pháp PowerShell 5.1 AST**) và tự động sao lưu bản cũ.
+- **[Phần 2] Chế độ `Dev & Creator Workspace Cleaner` (Dọn rác dự án cũ giữ 100% mã nguồn)**.
+- **[Phần 3] Trình Quản lý Khởi động cùng Windows (`Startup Impact Manager` kèm JSON Vault)**.
+- **[Phần 4] Bác sĩ Tự Chữa Lỗi Windows 1 Chạm (`Windows Self-Healing Doctor`)**.
+- **[Phần 5] Tự động Kiểm tra & Cập nhật Phiên bản Mới từ GitHub Releases (`1-Click OTA Update`)**.
 - **Tự động thu hồi tệp `.ps1` mồ côi** trong `%TEMP%` từ các phiên cũ bị đóng đột ngột qua nút `[X]`.
-- **Tham số CLI mới**: `--gui`, `--cmd` / `--cli`, `--check-update`, `--doctor-net`; mở rộng `--self-test` lên **37 kịch bản kiểm định an toàn**.
 
 ## [2.0.0] - 2026-12-07
 
