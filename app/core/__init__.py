@@ -1,1 +1,6 @@
-# init
+"""VXNQR Smart Cleaner Pro v5.0 — Core Windows Engine."""
+VERSION = "5.0.0"
+VERSION_SHORT = "5.0"
+REPO_OWNER = "0xdatprofile"
+REPO_NAME = "vxnqr-smart-cleaner-pro"
+REPO_SLUG = f"{REPO_OWNER}/{REPO_NAME}"
