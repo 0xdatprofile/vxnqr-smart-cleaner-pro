@@ -13,6 +13,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Python 3.12 & Node 22
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Verify UTF-8 without BOM and CRLF line endings on .bat files
         shell: pwsh
         run: |
@@ -43,7 +51,24 @@ jobs:
           }
           Write-Host "[OK] PowerShell 5.1 AST parse errors: 0"
 
-      - name: Run 7-Layer Safety Shield --self-test via cmd.exe
+      - name: Run 8-Layer Safety Shield --self-test on .bat (46/46)
         shell: cmd
         run: |
           VXNQR-Smart-Cleaner-Pro.bat --self-test
+
+      - name: Verify Python Studio Core & 8-Layer Safety Shield (45/45)
+        shell: pwsh
+        run: |
+          $env:PYTHONUTF8 = "1"
+          Get-ChildItem -Path "app" -Recurse -Filter "*.py" | ForEach-Object {
+            python -m py_compile $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          python app/main.py --self-test
+
+      - name: Verify React 19 + TypeScript + Tailwind v4 UI Build
+        shell: pwsh
+        run: |
+          Set-Location app/webui
+          npm install --no-audit --no-fund
+          npm run build
