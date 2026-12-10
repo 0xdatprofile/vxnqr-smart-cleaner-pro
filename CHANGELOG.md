@@ -2,62 +2,40 @@
 
 Mọi thay đổi đáng chú ý của **VXNQR Smart Cleaner Pro** đều được ghi nhận tại đây.
 
+## [5.0.0] - 2026-12-10
+
+### Added
+- **Ra mắt Kiến trúc Song Song 2 Phiên Bản trong cùng Repo**:
+  - **Bản Desktop App Hiện Đại (`VXNQR-Smart-Cleaner-Pro.exe` · ~19.3 MB Portable + Inno Setup `Setup.exe`)**: Xây dựng bằng **React 19 + TypeScript + Tailwind CSS v4 + `@phosphor-icons/react` + Font Tiếng Việt ngoại tuyến `Google Sans Flex` + PyWebView (Edge WebView2)** kèm thanh tiêu đề Windows DWM Sáng/Tối tự đồng bộ màu nền.
+  - **Giao diện Độc quyền `Obsidian & Aurora Cyan/Emerald`**: Chuyển mượt **2 chế độ Tối (`Obsidian`) / Sáng (`Porcelain`)**, bộ đếm `BigNum` mượt 60fps, thanh phân bổ rác phân đoạn đa màu, thẻ Accordion mở rộng, thanh tác vụ nổi kính mờ và ngăn kéo **Live Request Stream (`REQ#001`...)** đóng/mở gọn gàng ở cạnh dưới.
+- **Động cơ Quét Toàn Ổ Siêu Tốc Đọc Thẳng Bảng NTFS `$MFT` (`app/core/mft.py` & `deep_disk.py`)**:
+  - Quét toàn bộ ổ đĩa (`C:\`, `D:\`, `E:\`...) trong vài giây để vận hành đồng thời **Tab `Dọn chuyên sâu`** (8 nhóm: `Build code`, `Cache lập trình`, `AI & model`, `Docker / máy ảo`, `Tải về & bộ cài`, `Video`, `Game`, `Hệ thống`) và **Tab `Cây thư mục` + Top 400 File lớn nhất**.
+  - Hỗ trợ **chuyển vào Thùng rác Windows** (bằng Win32 `SHFileOperationW` không cần thư viện ngoài, tự kiểm tra tràn `MaxCapacity`) hoặc **Xóa vĩnh viễn** kèm hộp thoại cảnh báo rủi ro (`assess_delete_batch_risks`) yêu cầu nhập `ok` với thao tác nhạy cảm.
+- **Nâng cấp Dọn Nhanh 16 Danh Mục Siêu Tốc (`~1.6s`) & Khắc phục triệt để các lỗi thường gặp**:
+  - Chuẩn hóa đường dẫn dài Win32 (`GetLongPathNameW`) chống lỗi đếm trùng 2× `%TEMP%` (`ADMINI~1` vs `Administrator`).
+  - Bổ sung: **File trùng 3 tầng SHA-256** (`Downloads`/`Desktop`, so từng byte trước khi xóa), **Phiên bản phần mềm cũ** (có kiểm tra tiến trình đang chạy thật để không xóa bản Chrome/Edge đang mở), **Bộ cài cập nhật bỏ quên** (`GoogleUpdater crx_cache`, `EdgeUpdate`, Squirrel `.nupkg` — khóa cứng AI updaters), **Browser CRX/Dawn Cache**, **Zalo PC** (tách Cache an toàn & Media), **Docker Prune + Thu nhỏ `docker_data.vhdx`** và **HuggingFace Hub AI Models** (đọc tên `org/model` từ `.refs`).
+- **Nâng cấp Đột phá cho Gỡ Phần Mềm Tận Gốc 9 Tầng**:
+  - Tích hợp giải mã **ROT13 `UserAssist`** hiển thị chính xác *"Mở lần cuối XX ngày trước"* + bộ lọc `Tất cả / Mồ côi / >60 ngày / Portable` + **Trích xuất Icon `.exe` thật bằng Win32 GDI**.
+- **Bảng Sức Khỏe Phần Cứng S.M.A.R.T Đa Ổ Cứng (`app/core/hardware.py`)**: Hiển thị toàn bộ ổ vật lý (`NVMe`, `SATA SSD`, `USB SSD`, `HDD`), `% Sức khỏe NAND`, `Nhiệt độ & Đỉnh`, `Giờ hoạt động`, `Lỗi đọc/ghi`, `TRIM` và dung lượng mọi phân vùng.
+- **Nâng cấp đồng bộ Bản 1 Tệp Portable (`VXNQR-Smart-Cleaner-Pro.bat` v5.0)**: Bổ sung quét `GoogleUpdater crx_cache`, `EdgeUpdate`, `component_crx_cache`, `extensions_crx_cache`, `GraphiteDawnCache`, bảo vệ `ms-playwright-go` & `@opencodedesktop-updater` (**46/46 kịch bản `--self-test`**).
+- **Mở rộng CI & Tự động hóa Build**: Thêm `.github/workflows/build.yml` tự động build `.exe` + `Setup.exe` (Inno Setup 6) và mở rộng `.github/workflows/ci.yml` kiểm định đồng thời cả `.bat` (`46/46`), Python Core (`45/45`) và React/TypeScript build.
+
 ## [4.0.0] - 2026-12-08
 
 ### Added
-- **Động cơ Gỡ Phần Mềm & Tool Portable Tận Gốc 9 Tầng (`9-Scope Deep Uninstaller & Smart Path Hunter`)**:
-  - **Smart Path Hunter (`Resolve-SmartInstallLocation`)**: Tự động mò và khôi phục đường dẫn cài đặt thật kể cả khi ứng dụng bỏ trống `InstallLocation` trong Registry thông qua đối chiếu chéo `DisplayIcon`, `UninstallString`, bảng chỉ mục Shortcut `.LNK` toàn máy (Desktop & Start Menu) và chữ ký PE `FileVersionInfo` (`ProductName` / `CompanyName`), đồng thời lọc bỏ các trình chạy chung (`msiexec.exe`, `steam.exe`, `rundll32.exe`, `cmd.exe`, `powershell.exe`) để không bao giờ trỏ nhầm vào thư mục gốc `Steam` hay `System32`.
-  - **Tự phát hiện Phần mềm Mồ Côi (`👻 TÀN DƯ MỒ CÔI`) & Công cụ Portable (`📦 PORTABLE`)**: Hợp nhất danh mục từ 3 nhánh Registry (`HKLM x64`, `HKLM WOW6432Node`, `HKCU`) cùng các công cụ Portable ngoài Registry; tự gắn cờ mồ côi khi tệp `Uninstall.exe` và thư mục gốc đã bị xóa thủ công để dọn sạch tàn dư còn kẹt trong 1 chạm.
-  - **Truy vết trực tiếp mọi Tool bất kỳ (`🎯 Trỏ .EXE / .LNK` & `📂 Trỏ Thư Mục Tool`)**: Cho phép chọn trực tiếp bất kỳ tệp `.exe`, lối tắt `.lnk` hoặc thư mục công cụ nào trên bất kỳ ổ đĩa nào (`C:`, `D:`, `E:`...), tự khớp ngược khóa `Uninstall` nếu có và quét đủ 9 tầng dấu vết.
-  - **Quét sâu & Diệt sạch 9 Tầng Tàn Dư kèm chấm điểm Độ Tin Cậy (`90%–99%`)**:
-    1. Thư mục cài đặt gốc (tự đóng gọn các tiến trình đang khóa trong thư mục ứng dụng trước khi gỡ).
-    2. `AppData` (`Local`, `Roaming`, `LocalLow`, `Local\Programs`, `*-updater`) & `ProgramData`.
-    3. Thư mục cấu hình ẩn `.dotfolder` trong `UserHome`.
-    4. Lối tắt `.LNK` mồ côi trên Desktop & Start Menu (đối chiếu `TargetPath` thực tế).
-    5. Khóa tự khởi động cùng Windows (`HKCU / HKLM Run`).
-    6. Tác vụ ngầm `Task Scheduler` trỏ vào ứng dụng.
-    7. Dịch vụ `Windows Services` mồ côi trỏ vào thư mục ứng dụng.
-    8. Tệp `CrashDumps` riêng của ứng dụng.
-    9. Khóa Registry tàn dư (`Uninstall`, `App Paths`, `HKCU / HKLM Software`).
-  - **Chốt Chống Xóa Nhầm Tuyệt Đối & Tự Sao Lưu `.REG`**:
-    - Khóa cứng (`🔒 HỆ THỐNG`) các thành phần cốt lõi của Windows, `.NET / VC++ Redistributable`, `Edge WebView2`, Driver phần cứng, WSL và các IDE / công cụ AI (`Antigravity`, `Claude`, `OpenCode`, `Codex`, `VS Code`...).
-    - Bộ lọc `GenericSoftwareTokens` chống trùng lặp từ khóa ngắn / tên hãng lớn (ngăn va chạm chéo như `"Go 1.23"` với `Google Chrome`) + kiểm tra độ sâu thư mục `Test-IsSafeSpecificAppDir`.
-    - Tự động xuất tệp sao lưu Registry `.reg` vào `%LOCALAPPDATA%\VXNQR-Cleaner\backups\uninstall-<slug>-<timestamp>.reg` trước khi xóa bất kỳ khóa Registry tàn dư nào.
-- **Tích hợp đồng bộ trên cả Giao diện Dark-Glass WPF GUI (`Tab 03 · Gỡ Phần Mềm Tận Gốc ★`), Menu CMD (`Phím [X]`) và CLI (`--scan-uninstall="..."`)**.
-- **Mở rộng `--self-test` lên 45 kịch bản kiểm định an toàn (`25` đường dẫn khóa cứng + `6` đường dẫn rác + `14` chốt bảo vệ mô-đun v4.0)**.
+- Ra mắt động cơ **Gỡ Phần Mềm & Tool Portable Tận Gốc 9 Tầng (`Smart Path Hunter`)**, bắt phần mềm mồ côi, trỏ trực tiếp `.EXE`/`.LNK`/Thư mục bất kỳ, chống xóa nhầm 5 lớp và tự sao lưu `.REG`.
 
 ## [3.0.0] - 2026-12-07
 
 ### Added
-- **[Phần 1] Giao diện Đồ họa Cửa sổ Dark-Glass WPF nhúng trực tiếp trong 1 tệp `.bat` (`Hybrid WPF Dark-Glass GUI`)**:
-  - Mở trực tiếp cửa sổ đồ họa Dark-Glass hiện đại khi nhấp đúp chuột (không cần cài `.exe`, không phụ thuộc thư viện ngoài), tích hợp nút chuyển tức thì **`>_ Chế độ CMD`** sang Menu Terminal TrueColor.
-  - Kiến trúc đa luồng **Background PowerShell Runspace + `ConcurrentQueue` + `DispatcherTimer (45ms)`** giúp giao diện luôn mượt 60fps, hiển thị trực tiếp luồng **Live Request Stream Console** và tự khóa chống bấm chồng tác vụ.
-  - Ba thẻ đo phần cứng thời gian thực trên đầu cửa sổ (`Ổ đĩa C:`, `RAM trực tiếp` tự làm mới + nút `⚡ Thu RAM`, và `Sức khỏe S.M.A.R.T SSD/NVMe`).
-- **[Phần 2] Chế độ `Dev & Creator Workspace Cleaner` (Dọn rác dự án cũ giữ 100% mã nguồn)**.
-- **[Phần 3] Trình Quản lý Khởi động cùng Windows (`Startup Impact Manager` kèm JSON Vault)**.
-- **[Phần 4] Bác sĩ Tự Chữa Lỗi Windows 1 Chạm (`Windows Self-Healing Doctor`)**.
-- **[Phần 5] Tự động Kiểm tra & Cập nhật Phiên bản Mới từ GitHub Releases (`1-Click OTA Update`)**.
-- **Tự động thu hồi tệp `.ps1` mồ côi** trong `%TEMP%` từ các phiên cũ bị đóng đột ngột qua nút `[X]`.
+- Giao diện Dark-Glass WPF nhúng trong 1 tệp `.bat`, Dev & Creator Workspace Cleaner, Startup Impact Manager (JSON Vault), Windows Self-Healing Doctor và 1-Click GitHub OTA Update.
 
 ## [2.0.0] - 2026-12-07
 
 ### Added
-- **Live Request Stream Engine (`REQ#001` → `REQ#NNN`)** và bộ chạy tiến trình nền bất đồng bộ `Invoke-ExternalWithSpinner`.
-- **Mô-đun Fix Lag & Tối ưu RAM / Mạng / FPS An toàn** kèm sao lưu JSON gốc và Hoàn tác 1 chạm.
-- **Chẩn đoán S.M.A.R.T NVMe/SSD & Khiên bảo vệ thứ 8** (Global Mutex, Active Update Guard, tránh nén WOF LZX trùng lặp bảo vệ NAND SSD).
-- Mở rộng 5 tầng quét sâu & Heuristic 7 chữ ký (`EBWebView`, `Service Worker`).
+- Live Request Stream (`REQ#001`...), Fix Lag & tối ưu RAM/Mạng/FPS an toàn kèm Hoàn tác 1 chạm, chẩn đoán S.M.A.R.T SSD & Khiên bảo vệ thứ 8.
 
-## [1.2.0] - 2026-12-06
+## [1.0.0 - 1.2.0] - 2026-12-06
 
 ### Added
-- Thêm mục tạo lối tắt Desktop gắn Icon Logo, bộ nhận diện thương hiệu, tài liệu đầy đủ và GitHub Actions Windows CI.
-
-## [1.1.0] - 2026-12-06
-
-### Added
-- Win32 Console Engine tự ép font TrueType Unicode `Cascadia Mono` / `Consolas` chuẩn Tiếng Việt 100% & giao diện TrueColor ANSI.
-
-## [1.0.0] - 2026-12-06
-
-### Added
-- Phát hành bản đầu tiên dạng 1 tệp `.bat` độc lập với 5 tầng dọn rác & Khiên bảo vệ 7 lớp.
+- Phát hành bản 1 tệp `.bat` Portable với Win32 TrueType `Cascadia Mono` chuẩn Tiếng Việt 100%, 5 tầng dọn rác & Khiên 7 lớp.

@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul 2>&1
-title VXNQR Smart Deep Cleaner Pro v4.0
+title VXNQR Smart Deep Cleaner Pro v5.0
 
 set "VX_BAT=%~f0"
 set "VX_ARGS=%*"
@@ -63,20 +63,21 @@ if (-not $EngineLibraryOnly) {
 }
 
 # ==============================================================================
-#  VXNQR SMART DEEP CLEANER PRO v4.0 (DEEP UNINSTALLER & HYBRID SUITE)
+#  VXNQR SMART DEEP CLEANER PRO v5.0 (PORTABLE HYBRID EDITION)
 #  Author : Nguyen Ngoc Dat (0xDAT) — https://github.com/0xdatprofile/vxnqr-smart-cleaner-pro
 #  License: MIT
-#  Flagship Capabilities in v4.0:
+#  Flagship Capabilities in v5.0:
 #    1. Zero-Install Hybrid WPF Dark-Glass Desktop GUI + TrueColor CMD in 1 single .bat
+#       (Companion to VXNQR Obsidian Aurora Studio Desktop App .exe!)
 #    2. 9-Scope Deep App Uninstaller & Smart Path Hunter (Win32 + Portable + .EXE/.LNK Tracer
 #       + Ghost App Cleaner + Collision-Proof Multi-Anchor Matcher + Auto .REG Backup)
-#    3. Dev & Creator Workspace Cleaner (Stale node_modules, Rust target, .next, Python caches)
-#    4. Startup Impact Manager with Protected System Guard & 1-Click Reversible Vault
-#    5. Windows Self-Healing Doctor & 1-Click GitHub Release OTA Auto-Updater
+#    3. Expanded 5-Layer Deep Clean (incl. GoogleUpdater crx_cache, EdgeUpdate, CRX/Dawn caches)
+#    4. Dev & Creator Workspace Cleaner + Startup Impact Manager + Windows Self-Healing Doctor
+#    5. 1-Click GitHub Release OTA Auto-Updater (TLS 1.2 + SHA-256 + AST 0-Error Gate)
 # ==============================================================================
 
-$script:Version        = "4.0"
-$script:VersionFull    = "4.0.0"
+$script:Version        = "5.0"
+$script:VersionFull    = "5.0.0"
 $script:RepoOwner      = "0xdatprofile"
 $script:RepoName       = "vxnqr-smart-cleaner-pro"
 $script:RepoUrl        = "github.com/0xdatprofile/vxnqr-smart-cleaner-pro"
@@ -894,7 +895,7 @@ $script:ProtectedPathRegex = '(?i)(' + (@(
     '\\\.kube(\\|$)',
     '\\\.cc-switch(\\|$)',
     '\\puppeteer(\\|$)',
-    '\\ms-playwright(\\|$)',
+    '\\ms-playwright(-go)?(\\|$)',
     '\\Cypress\\Cache(\\|$)',
     'antigravity',
     'opencode',
@@ -1462,6 +1463,10 @@ function Invoke-Layer2DriverAndDevCaches {
     }
 
     Invoke-SafeCleanPath -Path (Join-Path $script:LocalApp "Microsoft\Terminal Server Client\Cache") -Category "WindowsCache" -Label "Remote Desktop Bitmap Cache" -ContentsOnly
+    Invoke-SafeCleanPath -Path (Join-Path $script:SysRoot "Program Files (x86)\Google\GoogleUpdater\crx_cache") -Category "UpdaterCache" -Label "GoogleUpdater CRX Cache (bộ cài cập nhật cũ)" -ContentsOnly
+    Invoke-SafeCleanPath -Path (Join-Path $script:LocalApp "Google\Update\Download") -Category "UpdaterCache" -Label "Google Update Download Cache" -ContentsOnly
+    Invoke-SafeCleanPath -Path (Join-Path $script:SysRoot "Program Files (x86)\Microsoft\EdgeUpdate\Download") -Category "UpdaterCache" -Label "Microsoft EdgeUpdate Download Cache" -ContentsOnly
+    Invoke-SafeCleanPath -Path (Join-Path $script:SysRoot "Program Files (x86)\Microsoft\EdgeUpdate\Install") -Category "UpdaterCache" -Label "Microsoft EdgeUpdate Install Cache" -ContentsOnly
     Invoke-SafeCleanPath -Path (Join-Path $script:LocalApp "Microsoft\Windows\INetCache") -Category "WindowsCache" -Label "Windows INetCache (>24 giờ)" -ContentsOnly -MinAgeHours 24
     Invoke-SafeCleanPath -Path (Join-Path $script:LocalApp "Microsoft\CLR_v4.0\UsageLogs") -Category "DotNetLogs" -Label ".NET CLR v4 x64 UsageLogs (*.log)" -ContentsOnly -OnlyExtensions @('.log') -MinAgeHours 24
     Invoke-SafeCleanPath -Path (Join-Path $script:LocalApp "Microsoft\CLR_v4.0_32\UsageLogs") -Category "DotNetLogs" -Label ".NET CLR v4 x86 UsageLogs (*.log)" -ContentsOnly -OnlyExtensions @('.log') -MinAgeHours 24
@@ -1539,7 +1544,7 @@ function Invoke-CleanChromiumProfileCache {
         Write-BadgeLine -BadgeType "BỎ QUA" -ReqCode (Next-RequestId) -Label $DisplayName -Metric "Đang mở" -Note "(giữ an toàn phiên)"
         return
     }
-    $subCaches = @('Cache\Cache_Data','Cache','Code Cache','GPUCache','DawnCache','DawnWebGPUCache','DawnGraphiteCache','GrShaderCache','ShaderCache','Service Worker\CacheStorage','Service Worker\ScriptCache')
+    $subCaches = @('Cache\Cache_Data','Cache','Code Cache','GPUCache','DawnCache','DawnWebGPUCache','DawnGraphiteCache','GraphiteDawnCache','GrShaderCache','ShaderCache','component_crx_cache','extensions_crx_cache','Service Worker\CacheStorage','Service Worker\ScriptCache')
     $targets = New-Object 'System.Collections.Generic.List[string]'
     $targets.Add($ProfileDir)
     Get-ChildItem -LiteralPath $ProfileDir -Directory -Force -ErrorAction SilentlyContinue | Where-Object {
@@ -4297,6 +4302,7 @@ function Invoke-ShieldSelfTest {
         'C:\Users\DemoUser\.codex\plugins\codex.exe',
         'C:\Users\DemoUser\AppData\Local\Temp\opencode\cache.bin',
         'C:\Users\DemoUser\AppData\Local\antigravity-updater\installer.exe',
+        'C:\Users\DemoUser\AppData\Local\@opencodedesktop-updater\installer.exe',
         'C:\Users\DemoUser\Desktop\MyProject\index.php',
         'C:\Users\DemoUser\Documents\report.docx',
         'C:\Users\DemoUser\Downloads\Archive.zip',
@@ -4338,7 +4344,7 @@ function Invoke-ShieldSelfTest {
     if (Test-IsForbiddenDevScanPath 'C:\Projects\DemoWeb') { Write-Host "[FAIL-DEV-FALSE-BLOCK] C:\Projects\DemoWeb" -ForegroundColor Red; $fail++ }
     if (-not (Test-IsProtectedStartupItem -Name 'SecurityHealth' -Command 'SecurityHealthSystray.exe')) { Write-Host "[FAIL-STARTUP-DEFENDER]" -ForegroundColor Red; $fail++ }
     if (-not (Test-IsProtectedStartupItem -Name 'UniKeyNT' -Command 'C:\Tools\UniKeyNT.exe')) { Write-Host "[FAIL-STARTUP-UNIKEY]" -ForegroundColor Red; $fail++ }
-    if ((ConvertTo-ComparableVersion 'v4.0.0') -le (ConvertTo-ComparableVersion 'v3.0.0')) { Write-Host "[FAIL-OTA-SEMVER]" -ForegroundColor Red; $fail++ }
+    if ((ConvertTo-ComparableVersion 'v5.0.0') -le (ConvertTo-ComparableVersion 'v4.0.0')) { Write-Host "[FAIL-OTA-SEMVER]" -ForegroundColor Red; $fail++ }
     if (Test-IsSafeSpecificAppDir 'C:\Program Files') { Write-Host "[FAIL-UNINST-PF-ROOT]" -ForegroundColor Red; $fail++ }
     if (Test-IsSafeSpecificAppDir 'C:\Program Files (x86)\Steam') { Write-Host "[FAIL-UNINST-STEAM-ROOT]" -ForegroundColor Red; $fail++ }
     if (Test-IsSafeSpecificAppDir 'C:\Tools') { Write-Host "[FAIL-UNINST-C-DEPTH2]" -ForegroundColor Red; $fail++ }
@@ -4350,7 +4356,7 @@ function Invoke-ShieldSelfTest {
     if ($goTok.Tokens.Count -ne 0 -or $goTok.SafeVendor -ne '') { Write-Host "[FAIL-UNINST-COLLISION-GO]" -ForegroundColor Red; $fail++ }
 
     if ($fail -eq 0) {
-        Write-Host ("SELF-TEST v{0} PASS: {1}/{1} đường dẫn khóa cứng | {2}/{2} đường dẫn rác | 14/14 chốt bảo vệ mô-đun v4.0 (DeepUninstaller/Dev/Startup/OTA) ĐẠT 100% (45/45)." -f $script:Version, $mustBlock.Count, $mustAllow.Count) -ForegroundColor Green
+        Write-Host ("SELF-TEST v{0} PASS: {1}/{1} đường dẫn khóa cứng | {2}/{2} đường dẫn rác | 14/14 chốt bảo vệ mô-đun v5.0 (DeepUninstaller/Dev/Startup/OTA) ĐẠT 100% (46/46)." -f $script:Version, $mustBlock.Count, $mustAllow.Count) -ForegroundColor Green
         return
     } else {
         Write-Host "SELF-TEST FAILED: $fail lỗi" -ForegroundColor Red
@@ -4465,7 +4471,7 @@ function Start-VxWpfDarkGlassGui {
     $xamlString = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="VXNQR Smart Cleaner Pro v4.0 — Dark-Glass Hybrid &amp; Deep Uninstaller Suite"
+        Title="VXNQR Smart Cleaner Pro v5.0 — Portable Hybrid &amp; Deep Uninstaller Suite"
         Width="1140" Height="796" MinWidth="1020" MinHeight="720"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None" ResizeMode="CanResize"
@@ -4603,7 +4609,7 @@ function Start-VxWpfDarkGlassGui {
                         </Border>
                         <TextBlock Text="VXNQR SMART CLEANER PRO" FontSize="15" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
                         <Border Background="#0E7490" CornerRadius="5" Padding="7,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="v4.0 HYBRID" FontSize="11" FontWeight="Bold" Foreground="#F0F9FF"/>
+                            <TextBlock Text="v5.0 PORTABLE" FontSize="11" FontWeight="Bold" Foreground="#F0F9FF"/>
                         </Border>
                         <Border Background="#064E3B" BorderBrush="#10B981" BorderThickness="1" CornerRadius="5" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center">
                             <TextBlock Text="KHIÊN 8 LỚP + BẢO VỆ SSD: BẬT" FontSize="11" FontWeight="Bold" Foreground="#A7F3D0"/>

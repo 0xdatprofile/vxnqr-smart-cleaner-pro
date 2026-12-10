@@ -1,9 +1,9 @@
-# Logs & local test artifacts
-*.log
-*.tmp
-logs/
-scratch/
-*.lnk
-Thumbs.db
-desktop.ini
-.DS_Store
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+*.exe
+app/webui/node_modules/
+app/webui/dist/
+.venv/
