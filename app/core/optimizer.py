@@ -94,6 +94,42 @@ class OptimizerEngine:
         self.stream.log("MẠNG", "Flush DNS + Chuẩn hóa TCP Auto-Tuning = normal", metric, "ok")
         return {"ok": True, "ping_ms": ping_ms, "msg": metric}
 
+    def get_active_power_plan(self) -> dict:
+        """Nhận diện gói nguồn điện Windows đang kích hoạt hiện tại."""
+        mode = "other"
+        name = "Tùy chỉnh"
+        guid = ""
+        try:
+            raw = subprocess.run(["powercfg", "/getactivescheme"], capture_output=True, timeout=6, **NO_WINDOW).stdout
+            out = raw.decode("utf-8", "ignore")
+            mg = re.search(r"([0-9a-f\-]{36})", out, re.I)
+            if mg:
+                guid = mg.group(1).lower()
+            if guid == _POWER_GUIDS["balanced"]:
+                mode, name = "balanced", "Balanced (Cân đối)"
+            elif guid == _POWER_GUIDS["high"]:
+                mode, name = "high", "High Performance (Hiệu năng cao)"
+            elif guid == _POWER_GUIDS["ultimate"]:
+                mode, name = "ultimate", "Ultimate Performance (Tối đa)"
+            else:
+                try:
+                    out_oem = raw.decode("oem", "replace")
+                except Exception:
+                    out_oem = out
+                mn = re.search(r"\(([^)]+)\)", out_oem)
+                if mn:
+                    name = mn.group(1).strip()
+                low_name = name.lower()
+                if "ultimate" in low_name:
+                    mode = "ultimate"
+                elif "high" in low_name or "cao" in low_name:
+                    mode = "high"
+                elif "balanced" in low_name:
+                    mode = "balanced"
+        except Exception:
+            pass
+        return {"mode": mode, "name": name, "guid": guid, "has_backup": os.path.isfile(TWEAK_BACKUP_FILE)}
+
     def set_power_plan(self, mode: str) -> dict:
         guid = _POWER_GUIDS.get(mode)
         if not guid:
@@ -430,7 +466,7 @@ class OptimizerEngine:
         return {"ok": ok, "msg": msg}
 
     def doctor_restore_point(self) -> dict:
-        ps = "Enable-ComputerRestore -Drive 'C:\\' -ErrorAction SilentlyContinue; Checkpoint-Computer -Description 'VXNQR Smart Cleaner Pro v5.0 Safe Point' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop"
+        ps = "Enable-ComputerRestore -Drive 'C:\\' -ErrorAction SilentlyContinue; Checkpoint-Computer -Description 'VXNQR Smart Cleaner Pro v5.2 Safe Point' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop"
         r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, timeout=60, **NO_WINDOW)
         if r.returncode == 0:
             self.stream.log("RESTORE PT", "Tạo System Restore Point mới", "Thành công", "ok")

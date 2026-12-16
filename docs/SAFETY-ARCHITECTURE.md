@@ -1,6 +1,6 @@
-# Kiến trúc Khiên Bảo vệ 8 Lớp, NTFS `$MFT` & Kiểm định An toàn (v5.0)
+# Kiến trúc Khiên Bảo vệ 8 Lớp, True Physical Byte Engine, NTFS `$MFT` & Kiểm định An toàn (v5.2)
 
-**VXNQR Smart Cleaner Pro v5.0** duy trì cùng một bộ tiêu chuẩn an toàn nghiêm ngặt trên **cả 2 phiên bản** (**Desktop Studio `.exe`** `app/core/shield.py` và **Portable 1 tệp `.bat`**).
+**VXNQR Smart Cleaner Pro v5.2** duy trì cùng một bộ tiêu chuẩn an toàn và độ chính xác byte vật lý nghiêm ngặt trên **cả 2 phiên bản** (**Desktop Studio `.exe`** `app/core/shield.py` + `common.py` + `mft.py` và **Portable 1 tệp `.bat`**).
 
 ---
 
@@ -18,7 +18,8 @@
    - Chỉ quét `Downloads` / `Desktop`, bỏ qua mọi kho `.git`, `*.md`, `.db`; xác thực **Cùng kích thước → Mẫu băm Blake2b 3 điểm 64KB → Full SHA-256 → So lại từng byte (`filecmp.cmp(shallow=False)`) ngay trước lệnh xóa**, luôn giữ bản nằm trong thư mục ngăn nắp.
 7. **Lớp 7 — Xóa vào Thùng rác kèm kiểm tra tràn `MaxCapacity` & Cảnh báo rủi ro (`disk_risk`)**:
    - Ở chế độ `Dọn chuyên sâu` & `Cây thư mục`, mặc định sử dụng Win32 `SHFileOperationW` (`FOF_ALLOWUNDO`) chuyển vào Thùng rác và tự đọc `BitBucket\Volume\{GUID}\MaxCapacity` để cảnh báo nếu dung lượng vượt ngưỡng Thùng rác. Mọi thao tác xóa vĩnh viễn hàng loạt hoặc mục có rủi ro đều bắt buộc người dùng gõ `ok`.
-8. **Lớp 8 — Kiểm định tự động 91 kịch bản CI + Cổng OTA SHA-256**:
+8. **Lớp 8 — Động cơ Đo Byte Vật Lý Thực (`0% GB ảo`), Kiểm định 91 kịch bản CI + Cổng OTA SHA-256**:
+   - Mọi số liệu dung lượng đều đo byte thực sự cấp phát trên đĩa (`GetCompressedFileSizeW` + tổng NTFS Data-Run Clusters `no > 0`, hỗ trợ cả `WofCompressedData`), tự động lọc Cloud-Only Placeholders (`0x1000 | 0x400000`), khử trùng Inode `(st_dev, st_ino)` và loại trừ Hardlink ngoại vi (`cnt_inside < st_nlink`) để không bao giờ báo dung lượng rác ảo.
    - GitHub Actions `windows-latest` chạy song song **`46/46` kịch bản `--self-test` cho `.bat`** và **`45/45` kịch bản `--self-test` cho lõi Python Studio**.
 
 ---

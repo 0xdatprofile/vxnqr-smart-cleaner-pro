@@ -1,4 +1,4 @@
-"""VXNQR Smart Cleaner Pro v5.0 — Obsidian Aurora Desktop Studio (PyWebView + React 19 + Native Engine)."""
+"""VXNQR Smart Cleaner Pro v5.2 — Obsidian Aurora Desktop Studio (PyWebView + React 19 + Native Engine)."""
 
 import ctypes
 import json
@@ -21,9 +21,11 @@ from core.common import (
     IS_WIN,
     SETTINGS_FILE,
     RequestStream,
+    empty_recycle_bin,
     format_size,
     is_admin,
     open_path,
+    query_recycle_bin,
     relaunch_as_admin,
     short_path,
 )
@@ -31,6 +33,7 @@ from core.deep_disk import (
     assess_delete_batch_risks,
     build_suggestions,
     delete_deep_paths,
+    inspect_folder_top_files,
     serialize_big_files,
     serialize_dir_node,
     serialize_suggestion_groups,
@@ -42,6 +45,13 @@ from core.quick_clean import QuickCleanerEngine
 from core.shield import count_protected_md_files, run_shield_self_test
 from core.uninstaller import DeepUninstallerEngine
 from core.updater import check_latest_release
+from core.window_fit import (
+    apply_win32_window_rect,
+    compute_smart_window_geometry,
+    enable_per_monitor_dpi,
+    get_active_monitor_info,
+    get_win32_window_rect,
+)
 
 BG = {"dark": "#0c0f14", "light": "#eef2f6"}
 FG = {"dark": "#f1f5f9", "light": "#0f172a"}
@@ -96,21 +106,81 @@ class VxStudioApi:
         self._last_emit = now
         self._emit_now(payload)
 
-    def _apply_dwm_caption(self, theme: str):
+    def _hwnd(self) -> int:
         if not IS_WIN or not (self._win and getattr(self._win, "native", None)):
+            return 0
+        try:
+            h = self._win.native.Handle
+            return int(h.ToInt64()) if hasattr(h, "ToInt64") else int(h.ToInt32())
+        except Exception:
+            return 0
+
+    def _apply_dwm_caption(self, theme: str):
+        hwnd = self._hwnd()
+        if not hwnd:
             return
         try:
-            hwnd = self._win.native.Handle.ToInt32()
             dwm = ctypes.WinDLL("dwmapi")
             for attr, val in ((20, int(theme == "dark")), (35, _colorref(BG[theme])), (36, _colorref(FG[theme]))):
                 dwm.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(ctypes.c_int(val)), 4)
         except Exception:
             pass
 
-    # --- App Meta & Theme ---
+    def _apply_smart_fit(self, force_auto: bool = False) -> dict:
+        hwnd = self._hwnd()
+        mon = get_active_monitor_info(hwnd if hwnd else None)
+        geo = compute_smart_window_geometry(mon)
+        if not force_auto:
+            s = _load_settings()
+            saved = (s.get("win_geo") or {}).get(geo["sig"])
+            if isinstance(saved, dict):
+                sx, sy = int(saved.get("x", 0)), int(saved.get("y", 0))
+                sw, sh = int(saved.get("w", 0)), int(saved.get("h", 0))
+                wx, wy = int(mon["work_x"]), int(mon["work_y"])
+                ww, wh = int(mon["work_w"]), int(mon["work_h"])
+                if (
+                    sw >= int(geo["min_w"] * float(geo["scale"]))
+                    and sh >= int(geo["min_h"] * float(geo["scale"]))
+                    and sw <= ww
+                    and sh <= wh
+                    and sx >= wx - 8
+                    and sy >= wy - 8
+                    and sx + sw <= wx + ww + 8
+                    and sy + sh <= wy + wh + 8
+                ):
+                    geo["x"], geo["y"], geo["phys_w"], geo["phys_h"] = sx, sy, sw, sh
+        if hwnd:
+            apply_win32_window_rect(hwnd, int(geo["x"]), int(geo["y"]), int(geo["phys_w"]), int(geo["phys_h"]))
+        return geo
+
+    def _save_current_geometry(self):
+        hwnd = self._hwnd()
+        if not hwnd:
+            return
+        try:
+            if ctypes.windll.user32.IsIconic(hwnd) or ctypes.windll.user32.IsZoomed(hwnd):
+                return
+            rect = get_win32_window_rect(hwnd)
+            if not rect:
+                return
+            x, y, w, h = rect
+            mon = get_active_monitor_info(hwnd)
+            s = _load_settings()
+            wg = s.get("win_geo")
+            if not isinstance(wg, dict):
+                wg = {}
+            wg[str(mon["sig"])] = {"x": x, "y": y, "w": w, "h": h}
+            s["win_geo"] = wg
+            _save_settings(s)
+        except Exception:
+            pass
+
+    # --- App Meta, Theme & Smart Window Fit ---
     def app_info(self):
         if self._md_count is None:
             self._md_count = count_protected_md_files()
+        mon = get_active_monitor_info(self._hwnd() or None)
+        geo = compute_smart_window_geometry(mon)
         return {
             "version": VERSION,
             "repo": REPO_SLUG,
@@ -119,6 +189,32 @@ class VxStudioApi:
             "docker_vhdx": self.opt.docker_vhdx_exists(),
             "pc": os.environ.get("COMPUTERNAME", "WORKSTATION"),
             "user": os.environ.get("USERNAME", "User"),
+            "screen": {
+                "mon_w": geo["mon_w"],
+                "mon_h": geo["mon_h"],
+                "dpi_pct": int(round(float(geo["scale"]) * 100)),
+                "profile": geo["profile"],
+                "win_w": geo["width"],
+                "win_h": geo["height"],
+            },
+        }
+
+    def window_auto_fit(self):
+        geo = self._apply_smart_fit(force_auto=True)
+        self.stream.log(
+            "CĂN KHỚP",
+            f"Tự nhận diện màn hình {geo['mon_w']}×{geo['mon_h']} ({int(round(float(geo['scale'])*100))}% DPI)",
+            f"{geo['width']}×{geo['height']} · {str(geo['profile']).upper()}",
+            "info",
+        )
+        return {
+            "ok": True,
+            "mon_w": geo["mon_w"],
+            "mon_h": geo["mon_h"],
+            "dpi_pct": int(round(float(geo["scale"]) * 100)),
+            "profile": geo["profile"],
+            "win_w": geo["width"],
+            "win_h": geo["height"],
         }
 
     def theme(self, value=None):
@@ -164,9 +260,13 @@ class VxStudioApi:
     def quick_items(self, rule_id: str):
         return self.quick.get_category_items(rule_id)
 
-    def quick_clean(self, ids: list):
+    def quick_detail(self, rule_id: str):
+        return self.quick.get_category_detail(rule_id)
+
+    def quick_clean(self, ids: list, excluded_paths: list = None):
         return self.quick.clean_selected(
             ids,
+            excluded_paths=excluded_paths,
             on_progress=lambda ratio, txt: self._emit_throttled({"t": "q_prog", "ratio": ratio, "text": txt}, 0.08),
         )
 
@@ -198,11 +298,15 @@ class VxStudioApi:
         self._disk_tree = tree
         self._disk_suggs = suggs
         secs = round(time.perf_counter() - t0, 2)
-        self.stream.log("MFT XONG", f"Quét hoàn tất ổ {root} ({tree.engine})", f"{format_size(tree.scanned)} · {secs}s", "ok")
+        accounted = tree.scanned + tree.ntfs_meta_bytes
+        self.stream.log("MFT XONG", f"Quét hoàn tất ổ {root} ({tree.engine})", f"{format_size(accounted)} thực chiếm · {secs}s", "ok")
         return {
             "root": tree.root,
             "engine": tree.engine,
-            "scanned": tree.scanned,
+            "scanned": accounted,
+            "file_bytes": tree.scanned,
+            "logical_scanned": tree.logical_scanned,
+            "ntfs_meta": tree.ntfs_meta_bytes,
             "used": tree.used,
             "secs": secs,
             "stopped": self._stop_disk,
@@ -224,6 +328,18 @@ class VxStudioApi:
         if not self._disk_tree:
             return []
         return serialize_big_files(self._disk_tree)
+
+    def disk_inspect_folder(self, folder_path: str):
+        return inspect_folder_top_files(folder_path)
+
+    def disk_empty_recycle_bin(self):
+        sz_before, cnt_before = query_recycle_bin()
+        empty_recycle_bin()
+        sz_after, _ = query_recycle_bin()
+        freed = max(0, sz_before - sz_after)
+        if freed > 0:
+            self.stream.log("THÙNG RÁC", f"Đã dọn sạch Thùng rác ({cnt_before} mục)", f"+{format_size(freed)}", "ok")
+        return {"ok": True, "freed": freed}
 
     def disk_risk(self, size_map: dict, use_trash: bool):
         return assess_delete_batch_risks(size_map, use_trash=use_trash)
@@ -286,6 +402,9 @@ class VxStudioApi:
     # --- 5. Fix Lag & RAM ---
     def ram_live(self):
         return get_ram_info()
+
+    def lag_power_active(self):
+        return self.opt.get_active_power_plan()
 
     def lag_ram_trim(self):
         return self.opt.ram_trim()
@@ -360,6 +479,11 @@ def main():
         if relaunch_as_admin():
             sys.exit(0)
 
+    # Bật Per-Monitor V2 DPI Awareness & đo tự động số đo màn hình đang dùng
+    enable_per_monitor_dpi()
+    mon = get_active_monitor_info()
+    geo = compute_smart_window_geometry(mon)
+
     import webview
     dev = "--dev" in sys.argv
     api = VxStudioApi()
@@ -369,12 +493,20 @@ def main():
         f"VXNQR Smart Cleaner Pro v{VERSION}",
         url,
         js_api=api,
-        width=1220,
-        height=810,
-        min_size=(980, 640),
+        width=int(geo["width"]),
+        height=int(geo["height"]),
+        x=int(geo["x"]),
+        y=int(geo["y"]),
+        min_size=(int(geo["min_w"]), int(geo["min_h"])),
         background_color=BG[t],
     )
-    api._win.events.shown += lambda: api._apply_dwm_caption(api.theme())
+
+    def _on_shown():
+        api._apply_dwm_caption(api.theme())
+        api._apply_smart_fit(force_auto=False)
+
+    api._win.events.shown += _on_shown
+    api._win.events.closing += lambda: api._save_current_geometry()
     webview.start(debug=dev, http_server=not dev)
 
 

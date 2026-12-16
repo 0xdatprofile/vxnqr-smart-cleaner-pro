@@ -10,7 +10,7 @@ function useSmoothBytes(target: number): number {
     const t0 = performance.now();
     let raf = 0;
     const tick = (now: number) => {
-      const k = Math.max(0, Math.min(1, (now - t0) / 420));
+      const k = Math.max(0, Math.min(1, (now - t0) / 380));
       cur.current = start + (target - start) * (1 - (1 - k) ** 3);
       setVal(cur.current);
       if (k < 1) raf = requestAnimationFrame(tick);
@@ -27,11 +27,14 @@ export default function BigNum({ label, bytes, accent = false }: { label: string
   return (
     <div className="min-w-0">
       <div className="text-[13px] font-medium tracking-wide text-foreground/55">{label}</div>
-      <div className="mt-1.5 flex items-baseline gap-2.5 leading-none font-semibold tracking-tight tabular-nums">
-        <span className={`text-[54px] ${accent ? "bg-gradient-to-r from-accent to-accent-cyan bg-clip-text text-transparent" : "text-foreground"}`}>
+      <div className="mt-1.5 flex items-baseline gap-2 leading-none font-semibold tracking-tight tabular-nums">
+        <span
+          style={{ fontSize: "var(--bignum-size)" }}
+          className={accent ? "bg-gradient-to-r from-accent to-accent-cyan bg-clip-text text-transparent" : "text-foreground"}
+        >
           {numPart}
         </span>
-        <span className="text-2xl font-medium text-foreground/45">{unitPart}</span>
+        <span className="text-xl font-medium text-foreground/45 sm:text-2xl">{unitPart}</span>
       </div>
     </div>
   );

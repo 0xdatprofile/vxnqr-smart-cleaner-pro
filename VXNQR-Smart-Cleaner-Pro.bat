@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul 2>&1
-title VXNQR Smart Deep Cleaner Pro v5.0
+title VXNQR Smart Deep Cleaner Pro v5.2
 
 set "VX_BAT=%~f0"
 set "VX_ARGS=%*"
@@ -63,10 +63,10 @@ if (-not $EngineLibraryOnly) {
 }
 
 # ==============================================================================
-#  VXNQR SMART DEEP CLEANER PRO v5.0 (PORTABLE HYBRID EDITION)
+#  VXNQR SMART DEEP CLEANER PRO v5.2 (PORTABLE HYBRID EDITION)
 #  Author : Nguyen Ngoc Dat (0xDAT) — https://github.com/0xdatprofile/vxnqr-smart-cleaner-pro
 #  License: MIT
-#  Flagship Capabilities in v5.0:
+#  Flagship Capabilities in v5.2:
 #    1. Zero-Install Hybrid WPF Dark-Glass Desktop GUI + TrueColor CMD in 1 single .bat
 #       (Companion to VXNQR Obsidian Aurora Studio Desktop App .exe!)
 #    2. 9-Scope Deep App Uninstaller & Smart Path Hunter (Win32 + Portable + .EXE/.LNK Tracer
@@ -76,8 +76,8 @@ if (-not $EngineLibraryOnly) {
 #    5. 1-Click GitHub Release OTA Auto-Updater (TLS 1.2 + SHA-256 + AST 0-Error Gate)
 # ==============================================================================
 
-$script:Version        = "5.0"
-$script:VersionFull    = "5.0.0"
+$script:Version        = "5.2"
+$script:VersionFull    = "5.2.0"
 $script:RepoOwner      = "0xdatprofile"
 $script:RepoName       = "vxnqr-smart-cleaner-pro"
 $script:RepoUrl        = "github.com/0xdatprofile/vxnqr-smart-cleaner-pro"
@@ -234,6 +234,24 @@ public static class VxConsole {
 
     [DllImport("psapi.dll", SetLastError = true)]
     public static extern bool EmptyWorkingSet(IntPtr hProcess);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    public static extern uint GetCompressedFileSizeW(string lpFileName, out uint lpFileSizeHigh);
+
+    public static long GetPhysicalFileSize(string path, long fallback, int attrs) {
+        if ((attrs & (0x1000 | 0x400000)) != 0) return 0L;
+        if (fallback <= 0L) return 0L;
+        if ((attrs & (0x200 | 0x800 | 0x400)) != 0 || fallback >= 65536L) {
+            string wp = path.StartsWith(@"\\?\") ? path : (@"\\?\" + path);
+            uint high = 0;
+            uint low = GetCompressedFileSizeW(wp, out high);
+            if (low == 0xFFFFFFFFu && Marshal.GetLastWin32Error() != 0) {
+                return ((attrs & 0x400) != 0) ? 0L : fallback;
+            }
+            return ((long)high << 32) | (long)low;
+        }
+        return fallback;
+    }
 
     public static ulong[] GetMemoryStats() {
         MEMORYSTATUSEX mem = new MEMORYSTATUSEX();
@@ -1019,7 +1037,7 @@ function Get-SafeSize {
     if (Test-IsReparsePoint $Path) { return [int64]0 }
     $it = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
     if (-not $it) { return [int64]0 }
-    if (-not $it.PSIsContainer) { return [int64]$it.Length }
+    if (-not $it.PSIsContainer) { return [VxConsole]::GetPhysicalFileSize($it.FullName, [int64]$it.Length, [int]$it.Attributes) }
     $sum = [int64]0
     $stack = New-Object 'System.Collections.Generic.Stack[string]'
     $stack.Push($Path)
@@ -1028,7 +1046,9 @@ function Get-SafeSize {
         try {
             $di = New-Object System.IO.DirectoryInfo($cur)
             foreach ($f in $di.GetFiles()) {
-                if (-not ($f.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { $sum += $f.Length }
+                if (-not ($f.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+                    $sum += [VxConsole]::GetPhysicalFileSize($f.FullName, [int64]$f.Length, [int]$f.Attributes)
+                }
             }
             foreach ($d in $di.GetDirectories()) {
                 if (-not ($d.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { $stack.Push($d.FullName) }
@@ -1143,7 +1163,7 @@ function Invoke-SafeCleanPath {
             return
         }
         if ($extFilter.Count -gt 0 -and -not $extFilter.Contains($item.Extension)) { return }
-        $planned = [int64]$item.Length
+        $planned = [VxConsole]::GetPhysicalFileSize($item.FullName, [int64]$item.Length, [int]$item.Attributes)
         $script:Stats.PlannedBytes += $planned
         if ($script:DryRun) {
             if ($planned -gt 0) {
@@ -1205,7 +1225,7 @@ function Invoke-SafeCleanPath {
                     if ($extFilter.Count -gt 0 -and -not $extFilter.Contains($f.Extension)) { continue }
                     if ($f.Name -match '(?i)^swap\.vhdx$') { $script:Stats.SkippedShield++; $shieldLocal++; continue }
                     $filesToRemove.Add($f)
-                    $planned += $f.Length
+                    $planned += [VxConsole]::GetPhysicalFileSize($f.FullName, [int64]$f.Length, [int]$f.Attributes)
                 }
                 foreach ($d in $di.GetDirectories()) {
                     if ($d.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { continue }
@@ -1261,7 +1281,7 @@ function Invoke-SafeCleanPath {
                 if ($f.Attributes -band [System.IO.FileAttributes]::ReadOnly) {
                     $f.Attributes = ($f.Attributes -band (-bnot [System.IO.FileAttributes]::ReadOnly))
                 }
-                $len = $f.Length
+                $len = [VxConsole]::GetPhysicalFileSize($f.FullName, [int64]$f.Length, [int]$f.Attributes)
                 $fullN = $f.FullName
                 [System.IO.File]::Delete($fullN)
                 $freed += $len
@@ -4344,7 +4364,7 @@ function Invoke-ShieldSelfTest {
     if (Test-IsForbiddenDevScanPath 'C:\Projects\DemoWeb') { Write-Host "[FAIL-DEV-FALSE-BLOCK] C:\Projects\DemoWeb" -ForegroundColor Red; $fail++ }
     if (-not (Test-IsProtectedStartupItem -Name 'SecurityHealth' -Command 'SecurityHealthSystray.exe')) { Write-Host "[FAIL-STARTUP-DEFENDER]" -ForegroundColor Red; $fail++ }
     if (-not (Test-IsProtectedStartupItem -Name 'UniKeyNT' -Command 'C:\Tools\UniKeyNT.exe')) { Write-Host "[FAIL-STARTUP-UNIKEY]" -ForegroundColor Red; $fail++ }
-    if ((ConvertTo-ComparableVersion 'v5.0.0') -le (ConvertTo-ComparableVersion 'v4.0.0')) { Write-Host "[FAIL-OTA-SEMVER]" -ForegroundColor Red; $fail++ }
+    if ((ConvertTo-ComparableVersion 'v5.2.0') -le (ConvertTo-ComparableVersion 'v5.0.0')) { Write-Host "[FAIL-OTA-SEMVER]" -ForegroundColor Red; $fail++ }
     if (Test-IsSafeSpecificAppDir 'C:\Program Files') { Write-Host "[FAIL-UNINST-PF-ROOT]" -ForegroundColor Red; $fail++ }
     if (Test-IsSafeSpecificAppDir 'C:\Program Files (x86)\Steam') { Write-Host "[FAIL-UNINST-STEAM-ROOT]" -ForegroundColor Red; $fail++ }
     if (Test-IsSafeSpecificAppDir 'C:\Tools') { Write-Host "[FAIL-UNINST-C-DEPTH2]" -ForegroundColor Red; $fail++ }
@@ -4356,7 +4376,7 @@ function Invoke-ShieldSelfTest {
     if ($goTok.Tokens.Count -ne 0 -or $goTok.SafeVendor -ne '') { Write-Host "[FAIL-UNINST-COLLISION-GO]" -ForegroundColor Red; $fail++ }
 
     if ($fail -eq 0) {
-        Write-Host ("SELF-TEST v{0} PASS: {1}/{1} đường dẫn khóa cứng | {2}/{2} đường dẫn rác | 14/14 chốt bảo vệ mô-đun v5.0 (DeepUninstaller/Dev/Startup/OTA) ĐẠT 100% (46/46)." -f $script:Version, $mustBlock.Count, $mustAllow.Count) -ForegroundColor Green
+        Write-Host ("SELF-TEST v{0} PASS: {1}/{1} đường dẫn khóa cứng | {2}/{2} đường dẫn rác | 14/14 chốt bảo vệ mô-đun v5.2 (DeepUninstaller/Dev/Startup/OTA) ĐẠT 100% (46/46)." -f $script:Version, $mustBlock.Count, $mustAllow.Count) -ForegroundColor Green
         return
     } else {
         Write-Host "SELF-TEST FAILED: $fail lỗi" -ForegroundColor Red
@@ -4471,7 +4491,7 @@ function Start-VxWpfDarkGlassGui {
     $xamlString = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="VXNQR Smart Cleaner Pro v5.0 — Portable Hybrid &amp; Deep Uninstaller Suite"
+        Title="VXNQR Smart Cleaner Pro v5.2 — Portable Hybrid &amp; True Physical Byte Suite"
         Width="1140" Height="796" MinWidth="1020" MinHeight="720"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None" ResizeMode="CanResize"
@@ -4609,7 +4629,7 @@ function Start-VxWpfDarkGlassGui {
                         </Border>
                         <TextBlock Text="VXNQR SMART CLEANER PRO" FontSize="15" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
                         <Border Background="#0E7490" CornerRadius="5" Padding="7,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="v5.0 PORTABLE" FontSize="11" FontWeight="Bold" Foreground="#F0F9FF"/>
+                            <TextBlock Text="v5.2 PORTABLE" FontSize="11" FontWeight="Bold" Foreground="#F0F9FF"/>
                         </Border>
                         <Border Background="#064E3B" BorderBrush="#10B981" BorderThickness="1" CornerRadius="5" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center">
                             <TextBlock Text="KHIÊN 8 LỚP + BẢO VỆ SSD: BẬT" FontSize="11" FontWeight="Bold" Foreground="#A7F3D0"/>

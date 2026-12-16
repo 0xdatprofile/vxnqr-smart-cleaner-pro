@@ -11,6 +11,7 @@ import subprocess
 import time
 import winreg
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
@@ -30,6 +31,7 @@ from .common import (
     long_path,
     norm_key,
     on_rmtree_error,
+    physical_file_size,
 )
 from .shield import (
     GENERIC_SOFTWARE_TOKENS,
@@ -308,6 +310,7 @@ class AppCatalogItem:
     is_protected: bool
     is_orphaned: bool
     is_portable: bool
+    size_estimated: bool = False
     exe_hints: List[str] = field(default_factory=list)
 
 
@@ -410,6 +413,9 @@ class DeepUninstallerEngine:
                         pass
 
                 est_sz = int(v.get("EstimatedSize") or 0) * 1024
+                # Chống báo MB/GB ảo: App mồ côi (đã mất thư mục gốc) phải hiện 0 B thay vì đọc EstimatedSize cũ trong Registry!
+                init_sz = 0 if is_orphan else (0 if dir_exists else est_sz)
+                is_est = bool((not is_orphan) and (not dir_exists) and init_sz > 0)
                 tag = "HỆ THỐNG" if is_prot else ("TÀN DƯ MỒ CÔI" if is_orphan else "ĐÃ CÀI ĐẶT")
                 hints = [os.path.basename(x) for x in (uninst_exe, icon_exe) if x and x.lower().endswith(".exe")]
                 app_id = f"{hive_name}:{sk_name}:{len(items)}"
@@ -419,19 +425,20 @@ class DeepUninstallerEngine:
                     version=ver or "—",
                     publisher=pub or "—",
                     status_tag=tag,
-                    install_dir=raw_dir or "(Tự dò khi quét sâu)",
-                    raw_install_dir=raw_dir,
+                    install_dir=raw_dir if dir_exists else (f"(Đã mất) {raw_dir}" if (is_orphan and raw_dir) else "(Tự dò khi quét sâu)"),
+                    raw_install_dir=raw_dir if dir_exists else "",
                     uninstall_string=u_str,
                     reg_hive=hive_name,
                     reg_subkey=sub_path,
                     reg_display=f"{hive_name}:\\{sub_path}",
                     display_icon=d_icon or u_str,
-                    size_bytes=est_sz,
+                    size_bytes=init_sz,
                     last_used=last_used,
                     installed_ts=inst_ts,
                     is_protected=is_prot,
                     is_orphaned=is_orphan,
                     is_portable=False,
+                    size_estimated=is_est,
                     exe_hints=hints,
                 ))
 
@@ -468,8 +475,21 @@ class DeepUninstallerEngine:
                 is_protected=is_prot,
                 is_orphaned=False,
                 is_portable=True,
+                size_estimated=False,
                 exe_hints=[os.path.basename(tp)],
             ))
+
+        # Đo song song dung lượng vật lý THẬT trên ổ cứng cho tất cả ứng dụng & Portable có thư mục thực!
+        measurable = [a for a in items if a.raw_install_dir and os.path.isdir(a.raw_install_dir) and not a.is_orphaned]
+        if measurable:
+            def _measure_one(app_obj: AppCatalogItem):
+                real_b = dir_size(app_obj.raw_install_dir, max_entries=22000)
+                if real_b > 0:
+                    app_obj.size_bytes = real_b
+                    app_obj.size_estimated = False
+
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                list(pool.map(_measure_one, measurable))
 
         items.sort(key=lambda a: (not a.is_orphaned, a.is_protected, a.name.lower()))
         self.catalog = {a.id: a for a in items}
@@ -493,6 +513,7 @@ class DeepUninstallerEngine:
             "status_tag": a.status_tag,
             "install_dir": a.install_dir,
             "size": a.size_bytes,
+            "size_estimated": a.size_estimated,
             "last_used": a.last_used,
             "unused60": unused60,
             "is_protected": a.is_protected,
@@ -594,15 +615,19 @@ class DeepUninstallerEngine:
         install_dir = app.raw_install_dir if is_safe_specific_app_dir(app.raw_install_dir) else ""
         tokens, safe_vendor = extract_safe_app_tokens(app.name, app.publisher, install_dir)
 
+        _generic_exes = re.compile(
+            r"^(unins\d*|uninst|uninstall|uninstaller|setup|install|installer|update|updater|launcher|start|main|app|client|helper|service|daemon|runner|vc_redist.*|msiexec|steam|cmd|powershell|pwsh|rundll32|regsvr32)\.exe$",
+            re.I,
+        )
         exe_names: Set[str] = set()
         for eh in app.exe_hints:
-            if eh and not re.match(r"^(unins\d*|uninstall|setup|msiexec|steam|cmd|powershell)\.exe$", eh, re.I):
+            if eh and not _generic_exes.match(eh):
                 exe_names.add(eh.lower())
         if install_dir and os.path.isdir(install_dir):
             cnt_exe = 0
             for dp, _, fns in os.walk(install_dir):
                 for fn in fns:
-                    if fn.lower().endswith(".exe") and not re.match(r"^(unins\d*|uninstall|vc_redist)\.exe$", fn, re.I):
+                    if fn.lower().endswith(".exe") and not _generic_exes.match(fn):
                         exe_names.add(fn.lower())
                         cnt_exe += 1
                 if cnt_exe >= 25:
@@ -683,7 +708,7 @@ class DeepUninstallerEngine:
             hit = False
             if install_dir and tp.lower().startswith(install_dir.lower() + "\\"):
                 hit = True
-            elif exe_names and os.path.basename(tp).lower() in exe_names:
+            elif not install_dir and exe_names and os.path.basename(tp).lower() in exe_names:
                 hit = True
             if hit:
                 sz = os.path.getsize(lnk)
@@ -759,7 +784,7 @@ try {
             try:
                 for e in os.scandir(cd_dir):
                     if e.is_file(follow_symlinks=False) and any(e.name.lower().startswith(en) for en in exe_names):
-                        add_rem("File", "8. CrashDump riêng", "98% TÊN EXE", long_path(e.path), e.stat().st_size)
+                        add_rem("File", "8. CrashDump riêng", "98% TÊN EXE", long_path(e.path), physical_file_size(e.path, e.stat(follow_symlinks=False)))
             except OSError:
                 pass
 
@@ -806,7 +831,9 @@ try {
 
         self.active_remnants[app_id] = remnants
         tot_b = sum(r.size_bytes for r in remnants)
-        self.stream.log("TRUY VẾT", f"Quét 9 tầng: {app.name}", f"{len(remnants)} dấu vết ({format_size(tot_b)})", "info")
+        app.size_bytes = tot_b
+        app.size_estimated = False
+        self.stream.log("TRUY VẾT", f"Quét 9 tầng: {app.name}", f"{len(remnants)} dấu vết ({format_size(tot_b)} thực chiếm)", "info")
         return [
             {
                 "id": r.id,
@@ -870,7 +897,7 @@ try {
             return ""
         slug = re.sub(r"[^A-Za-z0-9\-_]+", "_", app_name).strip("_") or "app"
         out_reg = os.path.join(BACKUP_DIR, f"uninstall-{slug}-{time.strftime('%Y%m%d-%H%M%S')}.reg")
-        lines = ["Windows Registry Editor Version 5.00", f"; VXNQR Smart Cleaner Pro v5.0 Backup: {app_name}", ""]
+        lines = ["Windows Registry Editor Version 5.00", f"; VXNQR Smart Cleaner Pro v5.2 Backup: {app_name}", ""]
         seen_k: Set[str] = set()
         for r in reg_items:
             full = ("HKEY_LOCAL_MACHINE\\" if r.reg_hive == "HKLM" else "HKEY_CURRENT_USER\\") + r.reg_subkey
@@ -917,24 +944,29 @@ try {
             try:
                 if r.kind == "Dir" and is_safe_specific_app_dir(r.target_path) and os.path.exists(r.target_path):
                     self._stop_procs_under_dir(r.target_path)
-                    sz = dir_size(r.target_path)
+                    sz_before = dir_size(r.target_path)
                     if is_reparse_point(r.target_path):
                         os.rmdir(r.target_path)
                     else:
                         shutil.rmtree(r.target_path, onerror=on_rmtree_error)
-                    freed += sz
-                    deleted += 1
-                    self.stream.log("ĐÃ DIỆT", r.target_path, format_size(sz), "ok")
+                    sz_after = dir_size(r.target_path) if os.path.exists(r.target_path) else 0
+                    gained = max(0, sz_before - sz_after)
+                    freed += gained
+                    if not os.path.exists(r.target_path) or gained > 0:
+                        deleted += 1
+                    self.stream.log("ĐÃ DIỆT", r.target_path, format_size(gained), "ok")
                 elif r.kind == "File" and not is_protected_path(r.target_path) and os.path.isfile(r.target_path):
-                    sz = os.path.getsize(r.target_path)
+                    sz = physical_file_size(r.target_path)
                     os.remove(r.target_path)
-                    freed += sz
-                    deleted += 1
+                    if not os.path.exists(r.target_path):
+                        freed += sz
+                        deleted += 1
                 elif r.kind == "Shortcut" and r.target_path.lower().endswith(".lnk") and os.path.isfile(r.target_path):
-                    sz = os.path.getsize(r.target_path)
+                    sz = physical_file_size(r.target_path)
                     os.remove(r.target_path)
-                    freed += sz
-                    deleted += 1
+                    if not os.path.exists(r.target_path):
+                        freed += sz
+                        deleted += 1
                 elif r.kind == "RegKey" and r.reg_hive and r.reg_subkey:
                     full = ("HKLM\\" if r.reg_hive == "HKLM" else "HKCU\\") + r.reg_subkey
                     subprocess.run(["reg.exe", "delete", full, "/f"], capture_output=True, timeout=10, **NO_WINDOW)

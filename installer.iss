@@ -1,6 +1,6 @@
-; Inno Setup 6 Script for VXNQR Smart Cleaner Pro v5.0 Desktop Studio
+; Inno Setup 6 Script for VXNQR Smart Cleaner Pro v5.2 Desktop Studio
 #ifndef MyAppVersion
-  #define MyAppVersion "5.0.0"
+  #define MyAppVersion "5.2.0"
 #endif
 
 [Setup]

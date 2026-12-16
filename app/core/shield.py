@@ -388,7 +388,7 @@ def run_shield_self_test() -> Tuple[bool, str]:
 
     total = len(must_block) + len(must_allow) + 13
     if not fails:
-        return True, f"PYTHON SHIELD v5.0 PASS: {total}/{total} kịch bản an toàn ĐẠT 100%."
+        return True, f"PYTHON SHIELD v5.2 PASS: {total}/{total} kịch bản an toàn ĐẠT 100%."
     return False, f"PYTHON SHIELD FAILED ({len(fails)} lỗi): " + "; ".join(fails)
 
 

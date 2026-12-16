@@ -10,15 +10,19 @@ from functools import lru_cache
 from typing import Callable, Dict, List, Optional, Tuple
 
 from .common import (
+    CLOUD_PLACEHOLDER_ATTRS,
+    FILE_ATTR_REPARSE,
     LOCAL_APP,
     ROAM_APP,
     SYS_DRIVE,
     USER_HOME,
+    dir_size_details,
     format_size,
     is_reparse_point,
     long_path,
     norm_key,
     on_rmtree_error,
+    physical_file_size,
     recycle_bin_max_bytes,
     send_to_recycle_bin,
     short_path,
@@ -264,6 +268,7 @@ def assess_delete_batch_risks(size_map: Dict[str, int], use_trash: bool) -> Dict
 class DeepSuggestion:
     path: str
     size: int
+    logical_size: int
     group: str
     note: str
     is_file: bool
@@ -271,23 +276,38 @@ class DeepSuggestion:
     default: bool
 
 
+def _sparse_or_hl_suffix(tree: DiskTree, path: str, phys_sz: int, is_file: bool) -> Tuple[int, str]:
+    log_sz = tree.file_logical.get(path, phys_sz) if is_file else tree.logical_sizes.get(path, phys_sz)
+    parts: List[str] = []
+    if log_sz > phys_sz + 4 * 1024 ** 2 and log_sz >= int(phys_sz * 1.12):
+        parts.append(f"danh nghĩa {format_size(log_sz)} · thực chiếm {format_size(phys_sz)}")
+    if not is_file:
+        hl_b = tree.hardlinked_dirs.get(path, 0)
+        if hl_b >= 16 * 1024 ** 2 and hl_b >= int(phys_sz * 0.25):
+            parts.append(f"chứa {format_size(hl_b)} tệp Hardlink dùng chung")
+    return max(phys_sz, log_sz), (" · ".join(parts))
+
+
 def build_suggestions(tree: DiskTree, limit: int = 240) -> List[DeepSuggestion]:
     picked: List[str] = []
-    cands = [(s, p, False) for p, s in tree.sizes.items() if p != tree.root] + [
-        (s, p, True) for s, p, _ in tree.big_files
+    cands = [(s, p, False) for p, s in tree.sizes.items() if p != tree.root and s > 0] + [
+        (s, p, True) for s, p, _ in tree.big_files if s > 0
     ]
     out: List[DeepSuggestion] = []
     for sz, path, is_file in sorted(cands, reverse=True):
-        if any(path.lower().startswith(q.lower() + "\\") for q in picked):
+        lp = path.lower()
+        if any(lp == q or lp.startswith(q + "\\") for q in picked):
             continue
         r = match_deep_rule(path)
         if not r:
             continue
-        picked.append(path)
+        picked.append(lp)
         pick, why = r.pick(path) if r.pick else (r.default, "")
-        note = r.text + (f" · {why}" if why else "")
+        log_sz, extra = _sparse_or_hl_suffix(tree, path, sz, is_file)
+        note_parts = [x for x in (r.text, why, extra) if x]
+        note = " · ".join(note_parts)
         can_del = can_delete_deep(path, manual=False)
-        out.append(DeepSuggestion(path, sz, r.group, note, is_file, can_del, bool(pick and can_del)))
+        out.append(DeepSuggestion(path, sz, log_sz, r.group, note, is_file, can_del, bool(pick and can_del)))
         if len(out) >= limit:
             break
     return out
@@ -301,7 +321,7 @@ def serialize_suggestion_groups(suggs: List[DeepSuggestion]) -> List[dict]:
     for g in GROUP_ORDER:
         if g not in groups:
             continue
-        rows = groups[g][:35]
+        rows = groups[g][:40]
         out.append({
             "group": g,
             "total": sum(x.size for x in groups[g]),
@@ -311,6 +331,7 @@ def serialize_suggestion_groups(suggs: List[DeepSuggestion]) -> List[dict]:
                     "path": x.path,
                     "name": short_path(x.path),
                     "size": x.size,
+                    "logical_size": x.logical_size,
                     "note": x.note,
                     "deletable": x.deletable,
                     "default": x.default,
@@ -322,53 +343,189 @@ def serialize_suggestion_groups(suggs: List[DeepSuggestion]) -> List[dict]:
     return out
 
 
-def serialize_dir_node(tree: DiskTree, path: str, max_rows: int = 80) -> dict:
+def serialize_dir_node(tree: DiskTree, path: str, max_rows: int = 100) -> dict:
     if path not in tree.sizes:
         path = tree.root
-    rows = [
-        {
+    rows = []
+    for k in tree.kids.get(path, [])[:max_rows]:
+        psz = tree.sizes[k]
+        lsz, extra = _sparse_or_hl_suffix(tree, k, psz, False)
+        base_hint = hint_for_path(k)
+        note = " · ".join(x for x in (base_hint, extra) if x)
+        rows.append({
             "path": k,
             "name": os.path.basename(k.rstrip("\\")) or k,
-            "size": tree.sizes[k],
+            "size": psz,
+            "logical_size": lsz,
             "kids": k in tree.kids,
-            "note": hint_for_path(k),
+            "note": note,
             "deletable": can_delete_deep(k, manual=True),
-        }
-        for k in tree.kids.get(path, [])[:max_rows]
-    ]
+        })
     own = tree.files_here.get(path, 0)
-    if own >= 1024 ** 2:
-        rows.append({"path": "", "name": "Tệp nằm trực tiếp trong thư mục này", "size": own, "kids": False, "note": "", "deletable": False})
-    if path == tree.root and tree.used - tree.scanned > 1024 ** 3:
-        rows.append({"path": "", "name": "Vùng hệ thống được Windows bảo vệ (VSS / System Volume)", "size": tree.used - tree.scanned, "kids": False, "note": "", "deletable": False})
+    if own >= 512 * 1024:
+        rows.append({
+            "path": "",
+            "name": "Tệp nằm trực tiếp trong thư mục này",
+            "size": own,
+            "logical_size": own,
+            "kids": False,
+            "note": "",
+            "deletable": False,
+        })
+    if path == tree.root:
+        if tree.ntfs_meta_bytes >= 32 * 1024 ** 2:
+            rows.append({
+                "path": "",
+                "name": "Bảng chỉ mục hệ thống NTFS ($MFT, $UsnJrnl, $LogFile)",
+                "size": tree.ntfs_meta_bytes,
+                "logical_size": tree.ntfs_meta_bytes,
+                "kids": False,
+                "note": "Siêu dữ liệu hệ thống tệp Windows (bảo vệ)",
+                "deletable": False,
+            })
+        accounted = tree.scanned + tree.ntfs_meta_bytes
+        if tree.used - accounted > 512 * 1024 ** 2:
+            rows.append({
+                "path": "",
+                "name": "Vùng hệ thống được Windows bảo vệ (VSS Shadow / Dir Index)",
+                "size": tree.used - accounted,
+                "logical_size": tree.used - accounted,
+                "kids": False,
+                "note": "Điểm khôi phục & chỉ mục thư mục NTFS",
+                "deletable": False,
+            })
     parent = "" if path == tree.root else os.path.dirname(path.rstrip("\\"))
+    root_total = (tree.scanned + tree.ntfs_meta_bytes) if path == tree.root else tree.sizes.get(path, 0)
     return {
         "path": path,
         "name": short_path(path),
-        "total": tree.sizes.get(path, 0),
+        "total": root_total,
         "parent": parent if (not parent or parent in tree.sizes) else tree.root,
         "rows": rows,
     }
 
 
-def serialize_big_files(tree: DiskTree, max_rows: int = 80) -> List[dict]:
+def serialize_big_files(tree: DiskTree, max_rows: int = 120) -> List[dict]:
     files = tree.big_files[:max_rows]
-    dup = Counter(s for s, _, _ in files)
+    dup = Counter(s for s, _, _ in files if s > 0)
     out = []
     for sz, p, mt in files:
         h = hint_for_path(p)
         date_s = time.strftime("%d/%m/%Y", time.localtime(mt)) if mt > 0 else ""
-        note = ("Có thể trùng dung lượng · " if dup[sz] > 1 else "") + (h or (f"sửa {date_s}" if date_s else ""))
+        lsz, extra = _sparse_or_hl_suffix(tree, p, sz, True)
+        parts = []
+        if dup[sz] > 1:
+            parts.append("Có thể trùng dung lượng")
+        if h:
+            parts.append(h)
+        elif date_s:
+            parts.append(f"sửa {date_s}")
+        if extra:
+            parts.append(extra)
         out.append({
             "path": p,
             "name": short_path(p),
             "size": sz,
+            "logical_size": lsz,
             "file": True,
             "kids": False,
             "deletable": can_delete_deep(p, manual=True),
-            "note": note,
+            "note": " · ".join(parts),
         })
     return out
+
+
+def inspect_folder_top_files(folder_path: str, max_items: int = 200) -> dict:
+    """Soi chi tiết các tệp nặng nhất bên trong một thư mục bất kỳ theo đúng byte vật lý thực chiếm trên ổ."""
+    lp = long_path(folder_path)
+    if not lp or not os.path.exists(lp):
+        return {"path": folder_path, "phys_total": 0, "logical_total": 0, "file_count": 0, "items": []}
+    if os.path.isfile(lp):
+        try:
+            st = os.lstat(lp)
+            psz = physical_file_size(lp, st)
+            lsz = int(st.st_size)
+            mt = st.st_mtime
+        except OSError:
+            psz = lsz = 0
+            mt = 0.0
+        return {
+            "path": lp,
+            "phys_total": psz,
+            "logical_total": lsz,
+            "file_count": 1,
+            "items": [{"path": lp, "name": os.path.basename(lp), "rel": os.path.basename(lp), "size": psz, "logical_size": lsz, "mtime": mt}],
+        }
+
+    items: List[dict] = []
+    phys_total = 0
+    logical_total = 0
+    file_count = 0
+    seen_entries = 0
+    seen_inodes: Set[Tuple[int, int]] = set()
+    stack = [lp]
+    prefix_len = len(lp.rstrip("\\")) + 1
+
+    while stack and seen_entries < 150000:
+        cur = stack.pop()
+        if is_reparse_point(cur):
+            continue
+        try:
+            with os.scandir(cur) as it:
+                for e in it:
+                    seen_entries += 1
+                    try:
+                        st = e.stat(follow_symlinks=False)
+                        attrs = getattr(st, "st_file_attributes", 0)
+                        if attrs & CLOUD_PLACEHOLDER_ATTRS:
+                            continue
+                        if e.is_dir(follow_symlinks=False):
+                            if not (attrs & FILE_ATTR_REPARSE) and not e.is_symlink():
+                                stack.append(e.path)
+                            continue
+                        if (attrs & FILE_ATTR_REPARSE) or e.is_symlink():
+                            continue
+                        lsz = int(st.st_size)
+                        if lsz >= 65536:
+                            try:
+                                lst = os.lstat(e.path)
+                                if lst.st_ino:
+                                    k = (lst.st_dev, lst.st_ino)
+                                    if k in seen_inodes:
+                                        continue
+                                    seen_inodes.add(k)
+                            except OSError:
+                                pass
+                        psz = physical_file_size(e.path, st)
+                        phys_total += psz
+                        logical_total += lsz
+                        file_count += 1
+                        if psz >= 16384 or len(items) < max_items:
+                            ep = long_path(e.path)
+                            rel = ep[prefix_len:] if ep.lower().startswith(lp.rstrip("\\").lower() + "\\") else os.path.basename(ep)
+                            items.append({
+                                "path": ep,
+                                "name": os.path.basename(ep),
+                                "rel": rel,
+                                "size": psz,
+                                "logical_size": lsz,
+                                "mtime": st.st_mtime,
+                            })
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+
+    items.sort(key=lambda x: -x["size"])
+    top = items[:max_items]
+    return {
+        "path": lp,
+        "phys_total": phys_total,
+        "logical_total": logical_total,
+        "file_count": file_count,
+        "shown_bytes": sum(x["size"] for x in top),
+        "items": top,
+    }
 
 
 def _safe_rmtree_no_junction(p: str, stop: Callable[[], bool]):
@@ -422,6 +579,13 @@ def delete_deep_paths(
     top = top_level_paths(paths)
     done: List[str] = []
     failed: List[str] = []
+    freed_phys = 0
+    drive_root = tree.root
+    try:
+        free_before = shutil.disk_usage(drive_root).free
+    except OSError:
+        free_before = 0
+
     for i, p in enumerate(top):
         if stop():
             break
@@ -430,6 +594,9 @@ def delete_deep_paths(
         if not can_delete_deep(p, manual=manual):
             failed.append(p)
             continue
+        sz_before = tree.sizes.get(p) or next((s for s, fp, _ in tree.big_files if fp == p), 0)
+        if not sz_before and os.path.exists(p):
+            sz_before = dir_size_details(p, max_entries=60000)[0] if os.path.isdir(p) else physical_file_size(p)
         try:
             if use_trash:
                 ok = send_to_recycle_bin(p)
@@ -444,8 +611,26 @@ def delete_deep_paths(
         except OSError:
             pass
         if os.path.exists(p):
+            sz_after = dir_size_details(p, max_entries=60000)[0] if os.path.isdir(p) else physical_file_size(p)
+            freed_phys += max(0, sz_before - sz_after)
             failed.append(p)
         else:
+            freed_phys += sz_before
             done.append(p)
             forget_path(tree, p)
-    return {"done": done, "failed": failed, "stopped": stop()}
+
+    try:
+        u_after = shutil.disk_usage(drive_root)
+        free_after = u_after.free
+        tree.used = u_after.used
+    except OSError:
+        free_after = free_before
+    return {
+        "done": done,
+        "failed": failed,
+        "stopped": stop(),
+        "freed_bytes": freed_phys,
+        "disk_free_after": free_after,
+        "disk_free_delta": max(0, free_after - free_before),
+        "used_trash": use_trash,
+    }

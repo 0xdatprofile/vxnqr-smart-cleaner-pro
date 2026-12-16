@@ -1,8 +1,9 @@
-"""Tiện ích Win32 chuẩn, chuẩn hóa đường dẫn dài (chống lỗi đếm trùng 8.3), Recycle Bin & Live Request Logger."""
+"""Tiện ích Win32 chuẩn, đo byte vật lý thực chiếm trên ổ (chống GB ảo Sparse/WOF/Cloud/Hardlink), Recycle Bin & Live Request Logger."""
 
 import ctypes
 import os
 import stat
+import struct
 import subprocess
 import sys
 import threading
@@ -32,6 +33,19 @@ SETTINGS_FILE = os.path.join(APP_DATA_DIR, "studio-settings.json")
 
 for _d in (LOG_DIR, BACKUP_DIR, STARTUP_LINKS_VAULT):
     os.makedirs(_d, exist_ok=True)
+
+# Win32 File Attribute Flags
+FILE_ATTR_SPARSE = 0x0200
+FILE_ATTR_REPARSE = 0x0400
+FILE_ATTR_COMPRESSED = 0x0800
+# Tệp đám mây chưa tải về máy (OneDrive / iCloud / Dropbox Files On-Demand) -> thực chiếm 0 B trên ổ cứng!
+# Lưu ý kỹ thuật NTFS: KHÔNG gộp 0x40000 vì trong $STANDARD_INFORMATION thô của NTFS, 0x40000 là FILE_ATTRIBUTE_EA (Extended Attributes trên các tệp .dll/.exe Windows)!
+CLOUD_PLACEHOLDER_ATTRS = 0x1000 | 0x400000
+
+_K32_LASTERR = ctypes.WinDLL("kernel32", use_last_error=True) if IS_WIN else None
+if _K32_LASTERR is not None:
+    _K32_LASTERR.GetCompressedFileSizeW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD)]
+    _K32_LASTERR.GetCompressedFileSizeW.restype = wintypes.DWORD
 
 
 class SHQUERYRBINFO(ctypes.Structure):
@@ -84,9 +98,9 @@ def norm_key(path: str) -> str:
 
 
 def dedupe_paths(paths: List[str]) -> List[str]:
-    """Loại bỏ mọi đường dẫn trùng lặp (kể cả trùng giữa 8.3 short path và full path)."""
+    """Loại bỏ mọi đường dẫn trùng lặp VÀ loại bỏ thư mục con nằm lồng bên trong thư mục cha đã có."""
     seen: Set[str] = set()
-    out: List[str] = []
+    canon: List[str] = []
     for p in paths:
         if not p or not os.path.exists(p):
             continue
@@ -94,6 +108,12 @@ def dedupe_paths(paths: List[str]) -> List[str]:
         k = os.path.normcase(lp)
         if k not in seen:
             seen.add(k)
+            canon.append(lp)
+    canon.sort(key=len)
+    out: List[str] = []
+    for lp in canon:
+        low = os.path.normcase(lp)
+        if not any(low == os.path.normcase(parent) or low.startswith(os.path.normcase(parent).rstrip("\\") + "\\") for parent in out):
             out.append(lp)
     return out
 
@@ -115,7 +135,9 @@ def format_size(size_bytes: int) -> str:
         return f"{b / 1024:.1f} KB"
     if b < 1024 ** 3:
         return f"{b / (1024 ** 2):.1f} MB"
-    return f"{b / (1024 ** 3):.2f} GB"
+    if b < 1024 ** 4:
+        return f"{b / (1024 ** 3):.2f} GB"
+    return f"{b / (1024 ** 4):.2f} TB"
 
 
 def short_path(path: str) -> str:
@@ -132,39 +154,127 @@ def is_reparse_point(path: str) -> bool:
         if os.path.islink(path):
             return True
         attrs = getattr(st, "st_file_attributes", 0)
-        return bool(attrs & 0x400)
+        return bool(attrs & FILE_ATTR_REPARSE)
     except OSError:
         return False
 
 
-def dir_size(path: str, max_entries: int = 250000) -> int:
-    """Tính dung lượng thư mục an toàn, không đi xuyên qua Junction/Symlink và bỏ file đám mây chưa tải."""
-    total = 0
-    seen = 0
+def physical_file_size(path: str, st: Optional[os.stat_result] = None) -> int:
+    """
+    Đo chính xác số byte VẬT LÝ thực chiếm trên ổ cứng (khớp 'Size on disk' của Windows):
+    - Tệp đám mây chưa tải (OneDrive/iCloud Offline): trả 0 B.
+    - Tệp Sparse / Nén NTFS / Nén hệ thống WOF LZX (hoặc tệp >= 64 KB): gọi GetCompressedFileSizeW chuẩn Win32.
+    """
+    try:
+        if st is None:
+            st = os.lstat(path)
+    except OSError:
+        return 0
+    attrs = getattr(st, "st_file_attributes", 0)
+    if attrs & CLOUD_PLACEHOLDER_ATTRS:
+        return 0
+    logical = int(st.st_size)
+    if logical <= 0:
+        return 0
+    if not IS_WIN or _K32_LASTERR is None:
+        return logical
+    if (attrs & (FILE_ATTR_SPARSE | FILE_ATTR_COMPRESSED | FILE_ATTR_REPARSE)) or logical >= 65536:
+        wpath = path if path.startswith("\\\\?\\") else ("\\\\?\\" + os.path.abspath(path))
+        ctypes.set_last_error(0)
+        high = wintypes.DWORD(0)
+        low = _K32_LASTERR.GetCompressedFileSizeW(wpath, ctypes.byref(high))
+        if low == 0xFFFFFFFF and ctypes.get_last_error() != 0:
+            return 0 if (attrs & FILE_ATTR_REPARSE) else logical
+        return (int(high.value) << 32) | int(low)
+    return logical
+
+
+def dir_size_details(
+    path: str,
+    max_entries: int = 250000,
+    seen_inodes: Optional[Set[Tuple[int, int]]] = None,
+    check_external_hardlinks: bool = False,
+) -> Tuple[int, int, int, int]:
+    """
+    Đo thư mục chính xác theo byte vật lý trên ổ cứng (không đi xuyên Junction/Symlink, không đếm trùng Hardlink).
+    Trả về: (physical_freeable_bytes, logical_bytes, file_count, shared_hardlink_bytes)
+    """
+    if not path or not os.path.exists(path) or is_reparse_point(path):
+        return 0, 0, 0, 0
+    local_inodes: Dict[Tuple[int, int], Tuple[int, int, int]] = {}  # key -> (phys, nlink, count_seen)
+    ext_seen = seen_inodes if seen_inodes is not None else set()
+    phys_non_hl = 0
+    logical_total = 0
+    file_count = 0
+    seen_entries = 0
     stack = [path]
-    skip_attr = 0x400 | 0x1000 | 0x400000
-    while stack and seen < max_entries:
+
+    while stack and seen_entries < max_entries:
         cur = stack.pop()
         if is_reparse_point(cur):
             continue
         try:
             with os.scandir(cur) as it:
                 for e in it:
-                    seen += 1
+                    seen_entries += 1
                     try:
                         st = e.stat(follow_symlinks=False)
                         attrs = getattr(st, "st_file_attributes", 0)
-                        if attrs & skip_attr:
+                        if attrs & CLOUD_PLACEHOLDER_ATTRS:
                             continue
                         if e.is_dir(follow_symlinks=False):
-                            stack.append(e.path)
+                            if not (attrs & FILE_ATTR_REPARSE) and not e.is_symlink():
+                                stack.append(e.path)
+                            continue
+                        if (attrs & FILE_ATTR_REPARSE) or e.is_symlink():
+                            continue
+                        lsz = int(st.st_size)
+                        psz = physical_file_size(e.path, st)
+                        if check_external_hardlinks or lsz >= 65536:
+                            try:
+                                lst = os.lstat(e.path)
+                                ino_key = (lst.st_dev, lst.st_ino) if lst.st_ino else None
+                                nlink = int(lst.st_nlink or 1)
+                            except OSError:
+                                ino_key, nlink = None, 1
                         else:
-                            total += st.st_size
+                            ino_key, nlink = None, 1
+
+                        if ino_key and ino_key in ext_seen:
+                            continue
+                        file_count += 1
+                        logical_total += lsz
+                        if ino_key and nlink > 1:
+                            prev = local_inodes.get(ino_key)
+                            if prev is None:
+                                local_inodes[ino_key] = (psz, nlink, 1)
+                            else:
+                                local_inodes[ino_key] = (prev[0], prev[1], prev[2] + 1)
+                        else:
+                            if ino_key:
+                                ext_seen.add(ino_key)
+                            phys_non_hl += psz
                     except OSError:
                         pass
         except OSError:
             pass
-    return total
+
+    hl_freeable = 0
+    hl_shared_outside = 0
+    for ino_key, (psz, nlink, cnt_inside) in local_inodes.items():
+        ext_seen.add(ino_key)
+        if check_external_hardlinks and cnt_inside < nlink:
+            # Còn liên kết cứng ở thư mục khác bên ngoài -> xóa thư mục này chưa giải phóng cluster đó trên ổ!
+            hl_shared_outside += psz
+        else:
+            hl_freeable += psz
+
+    return phys_non_hl + hl_freeable, logical_total, file_count, hl_shared_outside
+
+
+def dir_size(path: str, max_entries: int = 250000) -> int:
+    """Tính dung lượng vật lý thực chiếm trên ổ cứng của thư mục (tương thích toàn bộ module gọi dir_size)."""
+    return dir_size_details(path, max_entries=max_entries)[0]
 
 
 def on_rmtree_error(func, path, exc_info):
@@ -203,6 +313,88 @@ def query_recycle_bin() -> Tuple[int, int]:
     except Exception:
         pass
     return 0, 0
+
+
+def enumerate_recycle_bin_items(max_items: int = 400) -> List[dict]:
+    """
+    Đọc trực tiếp cấu trúc $Recycle.Bin ($I* metadata + $R* dữ liệu thật) trên mọi ổ đĩa
+    để hiển thị chính xác tên tệp gốc, đường dẫn gốc và số GB/MB vật lý từng tệp trong Thùng rác!
+    """
+    if not IS_WIN:
+        return []
+    out: List[dict] = []
+    mask = ctypes.windll.kernel32.GetLogicalDrives()
+    for i in range(26):
+        if not (mask >> i & 1):
+            continue
+        drv = f"{chr(65 + i)}:\\"
+        if ctypes.windll.kernel32.GetDriveTypeW(drv) != 3:
+            continue
+        rb_root = os.path.join(drv, "$Recycle.Bin")
+        if not os.path.isdir(rb_root):
+            continue
+        try:
+            sid_dirs = [e.path for e in os.scandir(rb_root) if e.is_dir(follow_symlinks=False)]
+        except OSError:
+            continue
+        for sdir in sid_dirs:
+            try:
+                entries = list(os.scandir(sdir))
+            except OSError:
+                continue
+            by_name = {e.name: e for e in entries}
+            for e in entries:
+                if not e.name.startswith("$I") or not e.is_file(follow_symlinks=False):
+                    continue
+                r_ent = by_name.get("$R" + e.name[2:])
+                if not r_ent:
+                    continue
+                orig_path = ""
+                orig_sz = 0
+                del_ts = 0.0
+                try:
+                    with open(e.path, "rb") as fh:
+                        raw = fh.read(4096)
+                    if len(raw) >= 28:
+                        ver, orig_sz, ft = struct.unpack_from("<QQQ", raw, 0)
+                        if ft > 116444736000000000:
+                            del_ts = (ft - 116444736000000000) / 1e7
+                        if ver == 2:
+                            plen = struct.unpack_from("<I", raw, 24)[0]
+                            orig_path = raw[28:28 + plen * 2].decode("utf-16-le", "replace").rstrip("\x00")
+                        else:
+                            orig_path = raw[24:].decode("utf-16-le", "replace").split("\x00", 1)[0]
+                except OSError:
+                    continue
+                try:
+                    is_d = r_ent.is_dir(follow_symlinks=False)
+                    if is_d:
+                        psz, lsz, fcnt, _ = dir_size_details(r_ent.path, max_entries=25000)
+                        if psz == 0 and orig_sz > 0:
+                            psz = lsz = int(orig_sz)
+                    else:
+                        st_r = r_ent.stat(follow_symlinks=False)
+                        lsz = int(st_r.st_size)
+                        psz = physical_file_size(r_ent.path, st_r)
+                        fcnt = 1
+                except OSError:
+                    psz = lsz = int(orig_sz)
+                    is_d = False
+                    fcnt = 1
+                disp_name = os.path.basename(orig_path.rstrip("\\")) if orig_path else r_ent.name
+                out.append({
+                    "r_path": r_ent.path,
+                    "i_path": e.path,
+                    "orig_path": orig_path or r_ent.path,
+                    "name": disp_name or r_ent.name,
+                    "size": psz,
+                    "logical_size": max(psz, lsz, int(orig_sz)),
+                    "is_dir": is_d,
+                    "files": max(1, fcnt),
+                    "mtime": del_ts,
+                })
+    out.sort(key=lambda x: -x["size"])
+    return out[:max_items]
 
 
 def empty_recycle_bin() -> bool:
@@ -299,15 +491,22 @@ def relaunch_as_admin(arg: str = "") -> bool:
 @dataclass
 class CleanItem:
     path: str
-    size: int
+    size: int  # Exact PHYSICAL freeable bytes on disk
     category_id: str
     is_dir: bool = False
     display_name: str = ""
     keep: str = ""
+    logical_size: int = 0
+    file_count: int = 1
+    source_label: str = ""
+    mtime: float = 0.0
+    aux_path: str = ""  # Optional paired metadata path (e.g. Recycle Bin $I file)
 
     def __post_init__(self):
         if not self.display_name:
-            self.display_name = os.path.basename(self.path) or self.path
+            self.display_name = os.path.basename(self.path.rstrip("\\")) or self.path
+        if self.logical_size <= 0:
+            self.logical_size = self.size
 
 
 class RequestStream:
@@ -351,13 +550,11 @@ class RequestStream:
                 self._emit_cb({"t": "req", "entry": entry})
             except Exception:
                 pass
-        return entry
 
-    def recent(self, limit: int = 200) -> List[dict]:
+    def recent(self, limit: int = 250) -> List[dict]:
         with self._lock:
             return list(self._history[-limit:])
 
     def clear(self):
         with self._lock:
             self._history.clear()
-            self._seq = 0

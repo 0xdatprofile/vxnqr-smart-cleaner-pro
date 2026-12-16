@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Brain,
   CaretDown,
@@ -54,10 +54,14 @@ export default function GroupCard({
   const IconComp = ICONS[group] ?? Package;
   const color = GROUP_COLORS[group] ?? "var(--accent)";
 
+  useEffect(() => {
+    if (defaultOpen) setOpen(true);
+  }, [defaultOpen]);
+
   return (
     <section
       className="vx-card vx-rise overflow-hidden rounded-2xl"
-      style={{ animationDelay: `${Math.min(index * 35, 220)}ms` }}
+      style={{ animationDelay: `${Math.min(index * 30, 180)}ms` }}
     >
       <div
         onClick={() => setOpen((o) => !o)}
@@ -66,7 +70,7 @@ export default function GroupCard({
         {check ? <Checkbox {...check} /> : <span className="w-5 shrink-0" />}
         <span
           className="flex size-8 shrink-0 items-center justify-center rounded-lg"
-          style={{ background: `${color}1A`, color }}
+          style={{ background: `${color}1C`, color }}
         >
           <IconComp size={18} weight="fill" />
         </span>
